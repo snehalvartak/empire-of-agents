@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { WorldSnapshot } from '@/sim/world';
 import { heatColor } from '@/components/Heatmap';
 import {
@@ -33,29 +34,39 @@ export function VoxelWorld({
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
   const rigsRef = useRef<Map<string, VillagerRig>>(new Map());
-  const focusRef = useRef({ x: CENTER, y: ISLAND_TOP + 1, z: CENTER, dist: 34 });
+  const controlsRef = useRef<OrbitControls | null>(null);
+  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const bubblesOnRef = useRef(bubblesOn);
   bubblesOnRef.current = bubblesOn;
 
   // hotbar focus: tween the camera toward the selected villager
   useEffect(() => {
     if (!focusAgentId) return;
+    const controls = controlsRef.current;
+    const camera = cameraRef.current;
+    if (!controls || !camera) return;
+    controls.enabled = false;
     const started = performance.now();
-    const start = { ...focusRef.current };
+    const startTarget = controls.target.clone();
+    const startPos = camera.position.clone();
     let raf = 0;
     const step = () => {
       const rig = rigsRef.current.get(focusAgentId);
       if (!rig) return;
       const p = Math.min(1, (performance.now() - started) / 600);
       const e = 1 - Math.pow(1 - p, 3);
-      focusRef.current.x = start.x + (rig.group.position.x - start.x) * e;
-      focusRef.current.z = start.z + (rig.group.position.z - start.z) * e;
-      focusRef.current.y = start.y + (ISLAND_TOP + 1 - start.y) * e;
-      focusRef.current.dist = start.dist + (14 - start.dist) * e;
+      const dest = new THREE.Vector3(rig.group.position.x, ISLAND_TOP + 1, rig.group.position.z);
+      controls.target.lerpVectors(startTarget, dest, e);
+      const desired = startPos.clone().sub(startTarget).normalize().multiplyScalar(14).add(dest);
+      camera.position.lerpVectors(startPos, desired, e);
       if (p < 1) raf = requestAnimationFrame(step);
+      else controls.enabled = true;
     };
     step();
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      if (controlsRef.current) controlsRef.current.enabled = true;
+    };
   }, [focusAgentId]);
 
   useEffect(() => {
@@ -91,6 +102,11 @@ export function VoxelWorld({
     scene.fog = new THREE.Fog('#0e1e30', 30, 70);
 
     const camera = new THREE.PerspectiveCamera(50, width / height, 0.1, 200);
+    camera.position.set(
+      CENTER + 34 * Math.cos(0.9) * Math.cos(Math.PI * 0.25),
+      ISLAND_TOP + 1 + 34 * Math.sin(0.9) + 4,
+      CENTER + 34 * Math.cos(0.9) * Math.sin(Math.PI * 0.25)
+    );
 
     let renderer: THREE.WebGLRenderer;
     try {
@@ -220,70 +236,28 @@ export function VoxelWorld({
     }
     syncAgents();
 
-    // orbit camera: drag to rotate, scroll to zoom
-    let angle = Math.PI * 0.25;
-    let elevation = 0.9;
-    let dragging = false;
-    let lastX = 0;
-    let lastY = 0;
-
+    // orbit camera: drag to rotate, wheel or pinch to zoom, right-drag (or two-finger drag) to pan —
+    // damped so every motion eases instead of snapping
     const el = renderer.domElement;
+    const controls = new OrbitControls(camera, el);
+    controls.target.set(CENTER, ISLAND_TOP + 1, CENTER);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.minDistance = 5;
+    controls.maxDistance = 55;
+    controls.minPolarAngle = 0.12;
+    controls.maxPolarAngle = 1.32; // never dips below the island's horizon
+    controls.zoomSpeed = 1.1;
+    controls.update();
+    controlsRef.current = controls;
+    cameraRef.current = camera;
     el.style.cursor = 'grab';
-    el.style.touchAction = 'none';
-    const pointers = new Map<number, { x: number; y: number }>();
-    let pinchDist = 0;
-    const onDown = (e: PointerEvent) => {
-      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      el.setPointerCapture(e.pointerId);
-      if (pointers.size === 1) {
-        dragging = true;
-        lastX = e.clientX;
-        lastY = e.clientY;
-        el.style.cursor = 'grabbing';
-      } else {
-        dragging = false;
-        const [p1, p2] = [...pointers.values()];
-        pinchDist = Math.hypot(p1.x - p2.x, p1.y - p2.y);
-      }
-    };
-    const onMove = (e: PointerEvent) => {
-      if (!pointers.has(e.pointerId)) return;
-      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (pointers.size >= 2) {
-        const [p1, p2] = [...pointers.values()];
-        const d = Math.hypot(p1.x - p2.x, p1.y - p2.y);
-        if (pinchDist > 0) focusRef.current.dist = Math.min(55, Math.max(5, focusRef.current.dist - (d - pinchDist) * 0.06));
-        pinchDist = d;
-        return;
-      }
-      if (!dragging) return;
-      angle -= (e.clientX - lastX) * 0.008;
-      elevation = Math.min(1.45, Math.max(0.25, elevation + (e.clientY - lastY) * 0.006));
-      lastX = e.clientX;
-      lastY = e.clientY;
-    };
-    const onUp = (e: PointerEvent) => {
-      pointers.delete(e.pointerId);
-      if (pointers.size < 2) pinchDist = 0;
-      if (pointers.size === 1) {
-        const p = [...pointers.values()][0];
-        dragging = true;
-        lastX = p.x;
-        lastY = p.y;
-      } else if (pointers.size === 0) {
-        dragging = false;
-        el.style.cursor = 'grab';
-      }
-    };
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      focusRef.current.dist = Math.min(55, Math.max(5, focusRef.current.dist + e.deltaY * 0.02));
-    };
-    el.addEventListener('pointerdown', onDown);
-    el.addEventListener('pointermove', onMove);
-    el.addEventListener('pointerup', onUp);
-    el.addEventListener('pointercancel', onUp);
-    el.addEventListener('wheel', onWheel, { passive: false });
+    controls.addEventListener('start', () => {
+      el.style.cursor = 'grabbing';
+    });
+    controls.addEventListener('end', () => {
+      el.style.cursor = 'grab';
+    });
 
     // animation loop
     let raf = 0;
@@ -299,13 +273,7 @@ export function VoxelWorld({
       elapsed += dt;
       const t = elapsed;
 
-      const f = focusRef.current;
-      camera.position.set(
-        f.x + f.dist * Math.cos(elevation) * Math.cos(angle),
-        ISLAND_TOP + 1 + f.dist * Math.sin(elevation) + 4,
-        f.z + f.dist * Math.sin(elevation) * Math.sin(angle)
-      );
-      camera.lookAt(f.x, f.y, f.z);
+      controls.update();
 
       // villagers: smooth walk to target + limb swing
       for (const [id, rig] of rigs) {
@@ -470,11 +438,7 @@ export function VoxelWorld({
       cancelAnimationFrame(raf);
       clearInterval(interval);
       window.removeEventListener('resize', onResize);
-      el.removeEventListener('pointerdown', onDown);
-      el.removeEventListener('pointermove', onMove);
-      el.removeEventListener('pointerup', onUp);
-      el.removeEventListener('pointercancel', onUp);
-      el.removeEventListener('wheel', onWheel);
+      controls.dispose();
       scene.traverse((child) => {
         if (child instanceof THREE.Mesh || child instanceof THREE.Sprite) {
           child.geometry?.dispose?.();

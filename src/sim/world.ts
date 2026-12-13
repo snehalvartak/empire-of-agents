@@ -316,6 +316,29 @@ function canStand(p: GridPos): boolean {
   return territoryAt(p) !== null || isRoad(p);
 }
 
+/**
+ * Resolves the object a villager named. The observation prints objects as "<kind>#<id>"
+ * (e.g. "cube#res_99") and villagers echo that whole label back, so the bare id, the
+ * label form and the id as the final space-separated word all resolve. Villager-facing
+ * ids never collide: they are unique per snapshot.
+ */
+export function findObject(snapshot: WorldSnapshot, ref: string): WorldObject | undefined {
+  const wanted = String(ref ?? '').trim().toLowerCase();
+  if (!wanted) return undefined;
+  const byId = snapshot.objects.find((o) => o.id.toLowerCase() === wanted);
+  if (byId) return byId;
+  const afterHash = wanted.replace(/^[a-z_ ]+#/, '');
+  if (afterHash !== wanted) {
+    const byHash = snapshot.objects.find((o) => o.id.toLowerCase() === afterHash);
+    if (byHash) return byHash;
+  }
+  const lastWord = wanted.split(/\s+/).filter(Boolean).pop() ?? '';
+  if (lastWord && lastWord !== wanted) {
+    return snapshot.objects.find((o) => o.id.toLowerCase() === lastWord);
+  }
+  return undefined;
+}
+
 /** Resolves the id a villager was shown: the full id, the 8-character prefix the observation prints, or the villager's name. */
 export function findVillager(snapshot: WorldSnapshot, ref: string): AgentState | undefined {
   const wanted = String(ref ?? '').trim().toLowerCase();
@@ -465,7 +488,7 @@ export function step(
         }
         obj = candidates[0].o;
       } else {
-        obj = snapshot.objects.find((o) => o.id === action.data.object_id);
+        obj = findObject(snapshot, action.data.object_id);
         if (!obj) return { ok: false, message: 'No resource with that id exists here (it may be depleted already). Pick an id from "You see nearby", or gather_nearest once a resource is beside you.', events };
       }
       const reach = Math.max(Math.abs(obj.pos.x - agent.pos.x), Math.abs(obj.pos.y - agent.pos.y));
@@ -600,8 +623,8 @@ export function step(
     }
 
     case 'pick_up': {
-      const obj = snapshot.objects.find((o) => o.id === action.data.object_id);
-      if (!obj) return { ok: false, message: 'No object with that id is here (a cube may have been moved or picked up). Pick an id from "You see nearby", and march beside it first (goto).', events };
+      const obj = findObject(snapshot, action.data.object_id);
+      if (!obj) return { ok: false, message: 'No object with that id is here (a cube may have been moved or picked up). Pick an id from "You see nearby" — the part after # (or the whole label like cube#res_99) both work — and march beside it first (goto).', events };
       if (obj.kind !== 'cube') {
         return { ok: false, message: `The ${obj.kind.replace('_', ' ')} cannot be picked up. Only the strange cubes can — gather resources instead, or goto a cube first.`, events };
       }

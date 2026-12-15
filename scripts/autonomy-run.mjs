@@ -6,6 +6,7 @@
  */
 import { parseArgs } from 'node:util';
 import { renameSync, writeFileSync } from 'node:fs';
+import { applyHeadlessResult } from './headless-effects.mjs';
 import { presentNearby } from './resource-references.mjs';
 import { nearbyObjects, observedAddressSchema, startingLocations } from './observation-addresses.mjs';
 import { ACTION_DEFS } from '../src/sim/actions.ts';
@@ -59,7 +60,7 @@ const possibleRespawns = new Map();
 const ledgers = new Map(world.agents.map(a => [a.id, {recent:[], memory:[]}]));
 const sharedMemory = [];
 const frames = [{snapshot:structuredClone(world), line:'Two villagers arrive on Founding Island.'}];
-const data = {version:1, model:values.model, condition:values.condition, layout:values.layout, addresses:values.addresses, seed, plannedTurns:turns,
+const data = {version:1, effects:'shared-xp-territory-bonds-v1', model:values.model, condition:values.condition, layout:values.layout, addresses:values.addresses, seed, plannedTurns:turns,
   environment:{size:GRID_SIZE,territories:TERRITORIES,roads:ROADS}, frames, completed:false};
 const save = () => {
   const temp = values.out + '.' + process.pid + '.tmp';
@@ -88,7 +89,7 @@ function neutralInput(agent, ledger) {
     townCenter:world.objects.find(o=>o.kind==='town_center')?.pos,
     nearby:presentNearby(nearbyObjects(world,agent), values.condition==='neutral-readable'),
     villagers:world.agents.filter(a=>a.id!==agent.id&&near(a.pos,4)).map(a=>({id:a.id,name:a.name,pos:a.pos})),
-    messages:agent.inbox, goals:agent.goals, memory:ledger.memory, sharedDiscoveries:sharedMemory, recent:ledger.recent,
+    messages:agent.inbox, goals:agent.goals, traits:agent.traits??{}, relationships:agent.relationships??[], memory:ledger.memory, sharedDiscoveries:sharedMemory, recent:ledger.recent,
   });
   return {system,observation};
 }
@@ -115,6 +116,7 @@ for (let turn=1; turn<=turns; turn++) {
     }
     const before=new Map(world.objects.map(o=>[o.id,o]));
     const result=step(world,agent.id,action);
+    applyHeadlessResult(world,agent,action,result);
     moves.push({type:action.type,ok:result.ok,message:result.message,events:result.events});
     if (!result.ok) break;
     if (action.type==='wait') agent.energy=Math.min(100,agent.energy+25);
@@ -130,6 +132,7 @@ for (let turn=1; turn<=turns; turn++) {
     moves.map(m=>m.events[0]?.message ?? m.message).join(' · ');
   ledger.recent.push({label:decision.fallback?'invalid':decision.action.type,result:line});
   if (ledger.recent.length>4) ledger.recent.shift();
+  agent.recentTiles=[...(agent.recentTiles??[]),{...agent.pos}].slice(-24);
   frames.push({snapshot:structuredClone(world),actor:agent.name,action:decision.fallback?null:decision.action,
     invalid:Boolean(decision.fallback),raw,intent:decision.thought,line,moves});
   save();

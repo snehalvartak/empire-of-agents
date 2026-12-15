@@ -32,7 +32,8 @@ import { eventsForResult, planEndRow } from './chronicle';
 import { BondWriteError, bondExchange, createBondWriter, pairKey, preferBond, raiseBondsFromRows, recordBond, recoveryFor } from './bonds';
 import { browserBondStore } from './bondStore';
 import type { Bond, BondExchange, PairRow } from './bonds';
-import { grantXp, sanitizeTraits } from './traits';
+import { sanitizeTraits } from './traits';
+import { applyActionExperience, refreshActorTerritory } from './action-effects';
 import { DRIVER_HEARTBEAT_MS, DRIVER_TTL_SECONDS, leaseReleaseRequest } from './driver';
 
 export interface SessionRow {
@@ -1404,7 +1405,7 @@ class Simulation {
   ): Promise<import('./world').ActionResult> {
     const carriedBefore = JSON.stringify(agent.inventory);
     const result = step(this.snapshot, agent.id, action);
-    agent.island = territoryAt(agent.pos) ?? agent.island;
+    refreshActorTerritory(agent);
     if (this.readOnly) return result; // lease lost mid-turn: no persistence from here (R7.6)
 
     // what changed hands is saved with the deed, so a reload between steps (or before the turn ends) never
@@ -1548,39 +1549,20 @@ class Simulation {
 
     if (thought && isFirst) agent.lastThought = thought;
 
-    // self-evolution: train an agent-invented ability (fallbacks from other deeds)
-    const fallbackMap: Record<string, string> = {
-      gather: 'resourcefulness',
-      build: 'craftsmanship',
-      deposit: 'industry',
-      advance_age: 'statecraft',
-      say: 'rhetoric',
-      remember: 'wisdom',
-      discover: 'curiosity',
-      set_goal: 'resolve',
-      wander: 'exploration',
-    };
-    if (result.ok) {
-      const invented =
-        action.type === 'train'
-          ? String((action.data as { ability?: string }).ability ?? '')
-          : fallbackMap[action.type] ?? null;
-      const amount = action.type === 'train' ? 2 : 1;
-      if (invented) {
-        const { traits, levelUp, level, isNew } = grantXp(agent.traits ?? {}, invented, amount);
-        agent.traits = traits;
-        if (levelUp || isNew) {
-          await this.logEvent({
-            agent_id: agent.id,
-            island: agent.island,
-            type: 'level_up',
-            message: isNew
-              ? `${agent.name} discovered a new ability: ${invented}!`
-              : `${agent.name} grew to ${invented} level ${level}!`,
-          });
-        }
-        await supabase.from('agents').update({ traits }).eq('id', agent.id);
+    const experience = applyActionExperience(agent, action, result.ok);
+    if (experience) {
+      const { ability, traits, levelUp, level, isNew } = experience;
+      if (levelUp || isNew) {
+        await this.logEvent({
+          agent_id: agent.id,
+          island: agent.island,
+          type: 'level_up',
+          message: isNew
+            ? `${agent.name} discovered a new ability: ${ability}!`
+            : `${agent.name} grew to ${ability} level ${level}!`,
+        });
       }
+      await supabase.from('agents').update({ traits }).eq('id', agent.id);
     }
 
     return result;

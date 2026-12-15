@@ -152,9 +152,14 @@ export interface BondStore {
 
 /** A failed `relationships` write, with what the database said. `code` is the SQLSTATE; `status` the HTTP status (0: no response). */
 export class BondWriteError extends Error {
-  constructor(message: string, readonly code: string = '', readonly status: number = 0) {
+  readonly code: string;
+  readonly status: number;
+
+  constructor(message: string, code = '', status = 0) {
     super(message);
     this.name = 'BondWriteError';
+    this.code = code;
+    this.status = status;
   }
 }
 

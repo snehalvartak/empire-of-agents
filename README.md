@@ -64,3 +64,19 @@ node --test scripts/observation-addresses.test.mjs scripts/resource-references.t
 ```
 
 Both split recordings accepted 3 of 10 turns. In both, Bramble independently used `goto` to move (20, 3) → (22, 3), while Alder stayed at (3, 3). Neither left the Dark Age. Free text produced one unknown object address; the bounded decoder produced zero. Both still made other invalid choices, especially choosing a visible target outside reaching distance. Movement regression tests verify one-step movement, wandering, a valid cross-territory route, and refusals for open water or an occupied destination. A valid long `goto` currently resolves to the endpoint in one simulation turn; the replay records endpoints, not per-tile animation.
+
+### Headless/live state parity
+
+New recordings identify the shared-effects runner. Accepted training and deed
+XP now use the same helper as the live simulation, crossing land updates the
+villager's territory (roads preserve the last territory), and chat/gift use the
+live bond-calculation rules on both sides. Recent tiles are retained so
+wandering can prefer fresh ground. Neutral observations now report the
+villager's own earned traits and relationships; no behavioral guidance is
+added. This does not claim parity for persistence, memory compaction, or model
+retry policy. Previous recordings are intentionally unchanged.
+
+`node --test scripts/headless-effects.test.mjs` tests travel, training and bonds,
+and re-executes the exact model decisions from the previously recorded split
+run. The action outcomes match, while Bramble's successful training now
+records 2 XP. The re-execution is not a new model run.

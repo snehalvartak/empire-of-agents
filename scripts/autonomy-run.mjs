@@ -7,6 +7,7 @@
 import { parseArgs } from 'node:util';
 import { renameSync, writeFileSync } from 'node:fs';
 import { presentNearby } from './resource-references.mjs';
+import { nearbyObjects, observedAddressSchema, startingLocations } from './observation-addresses.mjs';
 import { ACTION_DEFS } from '../src/sim/actions.ts';
 import { parseReply, systemPrompt } from '../src/sim/brain.ts';
 import { seedObjects, nextIdFor, STARTING_VILLAGERS, observe, step, planSteps, TERRITORIES, ROADS, GRID_SIZE, AGE_NAMES, AGE_COSTS, BUILD_COSTS } from '../src/sim/world.ts';
@@ -18,10 +19,15 @@ const { values } = parseArgs({ options: {
   condition: { type: 'string', default: 'neutral' },
   seed: { type: 'string', default: '17' },
   adapter: { type: 'string' },
+  layout: {type:'string',default:'together'},
+  addresses: {type:'string',default:'free'},
 }});
 const turns = Number(values.turns), seed = Number(values.seed);
 if (!Number.isInteger(turns) || turns < 1 || turns > 1000 || !Number.isInteger(seed)) throw Error('Use 1–1000 turns and an integer seed.');
 if (!['neutral','neutral-readable','persona'].includes(values.condition)) throw Error('Condition must be neutral, neutral-readable, or persona.');
+if (!['together','split'].includes(values.layout)) throw Error('Layout must be together or split.');
+if (!['free','observed'].includes(values.addresses)) throw Error('Addresses must be free or observed.');
+if (values.addresses==='observed' && values.condition!=='neutral-readable') throw Error('Observed addresses require neutral-readable observations.');
 const responseSchema = { type: 'object', additionalProperties: false, required: ['thought','action'], properties: {
   thought: { type: 'string', description: 'Brief statement of intended action' },
   action: { type: 'object', additionalProperties: false, required: ['type','data'], properties: {
@@ -30,13 +36,13 @@ const responseSchema = { type: 'object', additionalProperties: false, required: 
   }},
 }};
 const adapter = values.adapter ? (await import(values.adapter)).makeDecider : null;
-const decide = adapter ? await adapter(responseSchema, seed) : async (system, observation, turn) => {
+const decide = adapter ? await adapter(responseSchema, seed) : async (system, observation, turn, schema = responseSchema) => {
   const url = new URL(process.env.AUTONOMY_ENDPOINT || 'http://127.0.0.1:11434/v1/chat/completions');
   if (!['localhost','127.0.0.1','[::1]'].includes(url.hostname) || url.protocol !== 'http:') throw Error('Only a local HTTP model endpoint is allowed.');
   const response = await fetch(url, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(120_000),
     headers: {'Content-Type':'application/json'},
     body: JSON.stringify({model:values.model, temperature:0.65, seed:seed + turn, max_tokens:200,
-      response_format:{type:'json_schema',json_schema:{name:'turn',schema:responseSchema}},
+      response_format:{type:'json_schema',json_schema:{name:'turn',schema}},
       messages:[{role:'system',content:system},{role:'user',content:observation}]}),
   });
   if (!response.ok) throw Error('Local inference failed (HTTP ' + response.status + ')');
@@ -45,7 +51,7 @@ const decide = adapter ? await adapter(responseSchema, seed) : async (system, ob
 const objects = seedObjects();
 const world = {
   tick: 0, objects, nextId: nextIdFor(objects), civ: {age:1,wood:0,food:0,gold:0,stone:0},
-  agents: STARTING_VILLAGERS.map((v, i) => ({...v, island:v.territory, pos:{...v.pos},
+  agents: startingLocations(STARTING_VILLAGERS,values.layout).map((v, i) => ({...v, island:v.territory, pos:{...v.pos},
     id:'villager'+i, model:values.model, mood:'neutral', status:'idle', hunger:0, energy:100, inventory:[], goals:[], inbox:[],
   })),
 };
@@ -53,7 +59,7 @@ const possibleRespawns = new Map();
 const ledgers = new Map(world.agents.map(a => [a.id, {recent:[], memory:[]}]));
 const sharedMemory = [];
 const frames = [{snapshot:structuredClone(world), line:'Two villagers arrive on Founding Island.'}];
-const data = {version:1, model:values.model, condition:values.condition, seed, plannedTurns:turns,
+const data = {version:1, model:values.model, condition:values.condition, layout:values.layout, addresses:values.addresses, seed, plannedTurns:turns,
   environment:{size:GRID_SIZE,territories:TERRITORIES,roads:ROADS}, frames, completed:false};
 const save = () => {
   const temp = values.out + '.' + process.pid + '.tmp';
@@ -80,7 +86,7 @@ function neutralInput(agent, ledger) {
     tick:world.tick, villager:agent.name, position:agent.pos, hunger:agent.hunger, energy:agent.energy,
     age:AGE_NAMES[world.civ.age-1], stockpile:world.civ, inventory:agent.inventory,
     townCenter:world.objects.find(o=>o.kind==='town_center')?.pos,
-    nearby:presentNearby(world.objects.filter(o=>near(o.pos,4)), values.condition==='neutral-readable'),
+    nearby:presentNearby(nearbyObjects(world,agent), values.condition==='neutral-readable'),
     villagers:world.agents.filter(a=>a.id!==agent.id&&near(a.pos,4)).map(a=>({id:a.id,name:a.name,pos:a.pos})),
     messages:agent.inbox, goals:agent.goals, memory:ledger.memory, sharedDiscoveries:sharedMemory, recent:ledger.recent,
   });
@@ -96,11 +102,17 @@ for (let turn=1; turn<=turns; turn++) {
   agent.energy=Math.max(0,agent.energy-3);
   const input=values.condition!=='persona' ? neutralInput(agent,ledger) :
     {system:systemPrompt(agent,[...ledger.memory,...sharedMemory]),observation:observe(world,agent,ledger.recent)};
-  const raw=await decide(input.system,input.observation,turn);
+  const observed=nearbyObjects(world,agent);
+  const canAddress=new Set(observed.map(o=>o.id));
+  const schema=values.addresses==='observed' ? observedAddressSchema(responseSchema,observed) : responseSchema;
+  const raw=await decide(input.system,input.observation,turn,schema);
   const decision=parseReply(raw);
   agent.inbox=[];
   const moves=[];
   if (!decision.fallback) for (const action of planSteps(decision.action)) {
+    if (values.addresses==='observed' && (action.type==='gather'||action.type==='pick_up') && !canAddress.has(action.data.object_id)) {
+      moves.push({type:action.type,ok:false,message:'Object address not in this turn’s observation. No action was substituted.',events:[]});break;
+    }
     const before=new Map(world.objects.map(o=>[o.id,o]));
     const result=step(world,agent.id,action);
     moves.push({type:action.type,ok:result.ok,message:result.message,events:result.events});

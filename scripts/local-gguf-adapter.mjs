@@ -4,9 +4,16 @@ export async function makeDecider(schema, seed) {
   const llama = await getLlama({gpu:false});
   const model = await llama.loadModel({modelPath:process.env.AUTONOMY_GGUF});
   const context = await model.createContext({contextSize:4096,threads:Math.min(4,Number(process.env.AUTONOMY_THREADS)||4)});
-  const grammar = await llama.createGrammarForJsonSchema(schema);
+  const baseGrammar = await llama.createGrammarForJsonSchema(schema);
+  let previousKey, previousGrammar;
   const sequence = context.getSequence();
-  return async (system, observation, turn) => {
+  return async (system, observation, turn, turnSchema = schema) => {
+    let grammar=baseGrammar;
+    if(turnSchema!==schema){
+      const key=JSON.stringify(turnSchema);
+      if(key!==previousKey){ previousGrammar=await llama.createGrammarForJsonSchema(turnSchema);previousKey=key; }
+      grammar=previousGrammar;
+    }
     const session = new LlamaChatSession({contextSequence:sequence,systemPrompt:system,autoDisposeSequence:false});
     try {
       return await session.prompt(observation,{grammar,maxTokens:155,temperature:0.65,seed:seed+turn});

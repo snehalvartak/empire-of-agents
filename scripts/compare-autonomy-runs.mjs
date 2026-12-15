@@ -9,7 +9,8 @@ if (a.version!==1 || b.version!==1 || !a.frames?.length || !b.frames?.length) th
 if(a.model!==b.model || a.seed!==b.seed || JSON.stringify(a.frames[0].snapshot)!==JSON.stringify(b.frames[0].snapshot)) {
   throw Error('Model, sampling seed and opening snapshot must match.');
 }
-if(a.condition===b.condition) throw Error('Choose different conditions.');
+const label = r=>[r.condition,r.layout||'together',r.addresses||'free'].join(' / ');
+if(label(a)===label(b)) throw Error('Choose different conditions.');
 const limit=Math.min(a.frames.length,b.frames.length)-1;
 if(limit===0) throw Error('No shared turn window.');
-console.table(Object.fromEntries([a,b].map(r=>[r.condition,summarizeRun(r.frames,limit)])));
+console.table(Object.fromEntries([a,b].map(r=>[label(r),summarizeRun(r.frames,limit)])));

@@ -47,3 +47,20 @@ node scripts/compare-autonomy-runs.mjs public/experiments/founding-island.json p
 The checked-in follow-up uses the same GGUF hash, starting snapshot and sampling seed as the original pilot. The comparator automatically uses the shared turn window and verifies the model label, seed, and opening snapshot. For longer runs, compare across multiple seeds as well as different model sizes; the model is deliberately not rewarded for age advancement.
 
 In the matched first 16 turns, unknown resource errors fell from **10 to 2**, but successful turns stayed **2 of 16** and neither villager moved. The clearer representation changed which mistakes the model made, not whether the island progressed. Treat this as a single paired pilot. The replay compares both runs and preserves rejections. The next engineering check should bring the headless runner's skill, territory, and bond effects into parity before measuring longer-run social or skill behavior.
+
+### Split starts and grounded object references
+
+In `--layout split`, Alder begins in Greenwood Forest at (3, 3) and Bramble begins in Golden Valley at (20, 3), outside one another's initial observation radius. The world, economy and action repertoire remain unchanged; there is no new goal or instruction to meet, specialize or build.
+
+In `--condition neutral-readable --addresses observed`, the decoder limits a named `object_id` field to IDs in that villager's current observation. The runner also rejects any gather or pickup whose address is absent, including malformed or nested actions. It never chooses a nearby substitute. The available vocabulary is **not** filtered by action success: an object can be visible but too far away, or not harvestable. The engine still decides physical reachability, inventory capacity, build costs, and every outcome.
+
+Use the same split spawn for the two address conditions, so the comparison doesn't conflate the two changes. Use `--addresses free` for the corresponding free-text run. The replay starts on the observed-ID split run, and the comparison table uses both completed 10-turn recordings. This is a one-seed short pilot; a lack of unknown addresses in a free-text recording isn't evidence the decoder always gets them right.
+
+```sh
+node scripts/autonomy-run.mjs --model qwen2.5:1.5b --turns 10 --layout split --condition neutral-readable --addresses free --out split-free.json
+node scripts/autonomy-run.mjs --model qwen2.5:1.5b --turns 10 --layout split --condition neutral-readable --addresses observed --out split-observed.json
+node scripts/compare-autonomy-runs.mjs public/experiments/split-free.json public/experiments/split-observed.json
+node --test scripts/observation-addresses.test.mjs scripts/resource-references.test.mjs
+```
+
+Both split recordings accepted 3 of 10 turns. In both, Bramble independently used `goto` to move (20, 3) → (22, 3), while Alder stayed at (3, 3). Neither left the Dark Age. Free text produced one unknown object address; the bounded decoder produced zero. Both still made other invalid choices, especially choosing a visible target outside reaching distance. Movement regression tests verify one-step movement, wandering, a valid cross-territory route, and refusals for open water or an occupied destination. A valid long `goto` currently resolves to the endpoint in one simulation turn; the replay records endpoints, not per-tile animation.

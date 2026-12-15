@@ -13,7 +13,7 @@ export function summarizeRun(frames, limit) {
     const moves=f.moves;
     if (moves.length && moves.every(m=>m.ok)) accepted++;
     if (moves.some(m=>!m.ok)) rejected++;
-    if (moves.some(m=>!m.ok && /no resource with that id/i.test(m.message))) unknownObject++;
+    if (moves.some(m=>!m.ok && /no resource with that id|object address not in/i.test(m.message))) unknownObject++;
     if (moves.some(m=>m.ok && m.events.some(e=>e.type==='move'))) moved++;
   }
   return {turns:turns.length,accepted,rejected,invalid,unknownObject,moved,

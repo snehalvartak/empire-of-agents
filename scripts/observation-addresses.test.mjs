@@ -1,0 +1,59 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { seedObjects, step, STARTING_VILLAGERS } from '../src/sim/world.ts';
+import { nearbyObjects, observedAddressSchema, startingLocations } from './observation-addresses.mjs';
+
+test('split spawn separates villages and preserves a navigable map',()=>{
+ const cast=startingLocations(STARTING_VILLAGERS,'split');
+ assert.equal(cast[0].territory,'forest');
+ assert.equal(cast[1].territory,'valley');
+ assert.ok(Math.max(Math.abs(cast[0].pos.x-cast[1].pos.x),Math.abs(cast[0].pos.y-cast[1].pos.y))>4);
+ assert.deepEqual(startingLocations(STARTING_VILLAGERS,'together').map(a=>a.pos),STARTING_VILLAGERS.map(a=>a.pos));
+ const old=cast[1].pos;
+ const world={tick:1,nextId:1,objects:seedObjects(),civ:{age:1,wood:0,food:0,gold:0,stone:0},agents:cast.map((a,i)=>({...a,id:'a'+i,island:a.territory,inventory:[]}))};
+ assert.equal(step(world,'a1',{type:'goto',data:{x:6,y:6}}).ok,true);
+ assert.notDeepEqual(world.agents[1].pos,old);
+});
+test('grammar only supplies observed addresses, including objects not in reach',()=>{
+ const schema={properties:{action:{properties:{type:{enum:['gather','wait','goto']},data:{type:'object',additionalProperties:true}}}}};
+ const agent={pos:{x:20,y:3}},objects=[{id:'tree',pos:{x:20,y:3}},{id:'rock',pos:{x:24,y:3}},{id:'out',pos:{x:25,y:3}}];
+ const constrained=observedAddressSchema(schema,nearbyObjects({objects},agent));
+ assert.deepEqual(constrained.properties.action.properties.data.properties.object_id.enum,['rock','tree']);
+ assert.deepEqual(constrained.properties.action.properties.type,schema.properties.action.properties.type);
+ assert.equal(schema.properties.action.properties.data.properties,undefined);
+});
+
+test('runner rejects an unknown address rather than silently substituting an object',async()=>{
+ const {mkdtempSync,writeFileSync,readFileSync,rmSync}=await import('node:fs');
+ const {tmpdir}=await import('node:os');
+ const {join}=await import('node:path');
+ const {execFileSync}=await import('node:child_process');
+ const dir=mkdtempSync(join(tmpdir(),'empire-address-'));
+ try{
+  const adapter=join(dir,'fake.mjs'), out=join(dir,'world.json');
+  writeFileSync(adapter,`export function makeDecider(){return async ()=>JSON.stringify({thought:'I intend to gather',action:{type:'gather',data:{object_id:'not-on-the-map'}}})}`);
+  execFileSync(process.execPath,['scripts/autonomy-run.mjs','--turns','2','--layout','split','--condition','neutral-readable','--addresses','observed','--adapter',adapter,'--out',out],{stdio:'pipe'});
+  const run=JSON.parse(readFileSync(out,'utf8'));
+  assert.equal(run.completed,true);
+  for(const frame of run.frames.slice(1)){
+   assert.equal(frame.action.data.object_id,'not-on-the-map');
+   assert.equal(frame.moves[0].ok,false);
+   assert.match(frame.moves[0].message,/No action was substituted/);
+   assert.ok(frame.snapshot.agents.every(a=>a.inventory.length===0));
+  }
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+test('the world permits local walking and wandering but rejects open water and occupied tiles',()=>{
+ const cast=startingLocations(STARTING_VILLAGERS,'split');
+ const world={tick:1,nextId:1,objects:seedObjects(),civ:{age:1,wood:0,food:0,gold:0,stone:0},agents:cast.map((a,i)=>({...a,id:'a'+i,island:a.territory,inventory:[]}))};
+ const a=world.agents[0];
+ assert.equal(step(world,a.id,{type:'move',data:{dx:1,dy:0}}).ok,true);
+ const before=a.pos;
+ assert.equal(step(world,a.id,{type:'wander',data:{}}).ok,true);
+ assert.equal(Math.abs(a.pos.x-before.x)+Math.abs(a.pos.y-before.y),1);
+ const onLand=a.pos;
+ assert.match(step(world,a.id,{type:'goto',data:{x:16,y:1}}).message,/open water/);
+ assert.equal(step(world,a.id,{type:'goto',data:{x:20,y:3}}).ok,false);
+ assert.deepEqual(a.pos,onLand);
+});

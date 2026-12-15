@@ -5,7 +5,8 @@
  * Defaults to a local Ollama OpenAI-compatible endpoint. A local GGUF adapter is also supported.
  */
 import { parseArgs } from 'node:util';
-import { writeFileSync } from 'node:fs';
+import { renameSync, writeFileSync } from 'node:fs';
+import { presentNearby } from './resource-references.mjs';
 import { ACTION_DEFS } from '../src/sim/actions.ts';
 import { parseReply, systemPrompt } from '../src/sim/brain.ts';
 import { seedObjects, nextIdFor, STARTING_VILLAGERS, observe, step, planSteps, TERRITORIES, ROADS, GRID_SIZE, AGE_NAMES, AGE_COSTS, BUILD_COSTS } from '../src/sim/world.ts';
@@ -20,7 +21,7 @@ const { values } = parseArgs({ options: {
 }});
 const turns = Number(values.turns), seed = Number(values.seed);
 if (!Number.isInteger(turns) || turns < 1 || turns > 1000 || !Number.isInteger(seed)) throw Error('Use 1–1000 turns and an integer seed.');
-if (!['neutral','persona'].includes(values.condition)) throw Error('Condition must be neutral or persona.');
+if (!['neutral','neutral-readable','persona'].includes(values.condition)) throw Error('Condition must be neutral, neutral-readable, or persona.');
 const responseSchema = { type: 'object', additionalProperties: false, required: ['thought','action'], properties: {
   thought: { type: 'string', description: 'Brief statement of intended action' },
   action: { type: 'object', additionalProperties: false, required: ['type','data'], properties: {
@@ -54,7 +55,11 @@ const sharedMemory = [];
 const frames = [{snapshot:structuredClone(world), line:'Two villagers arrive on Founding Island.'}];
 const data = {version:1, model:values.model, condition:values.condition, seed, plannedTurns:turns,
   environment:{size:GRID_SIZE,territories:TERRITORIES,roads:ROADS}, frames, completed:false};
-const save = () => writeFileSync(values.out, JSON.stringify(data));
+const save = () => {
+  const temp = values.out + '.' + process.pid + '.tmp';
+  writeFileSync(temp, JSON.stringify(data));
+  renameSync(temp, values.out);
+};
 save();
 const rules = Object.values(ACTION_DEFS).map(({catalog}) => catalog.split(/\s\s+/)[0]).join('\n');
 const costs = Object.entries(BUILD_COSTS).map(([name,c])=>[name,c.wood,c.stone,c.gold]);
@@ -67,12 +72,15 @@ function neutralInput(agent, ledger) {
     'Building costs (name, wood, stone, gold): '+JSON.stringify(costs),
     'Age costs (wood, food, gold): '+JSON.stringify(AGE_COSTS.slice(1))+'; wonder requires the final age.',
     'Action formats:\n'+rules,
+    ...(values.condition==='neutral-readable' ? [
+      'Each nearby object has an id, kind, x, and y. An object_id argument is the exact id string, not the kind or its coordinates.',
+    ] : []),
   ].join('\n');
   const observation = JSON.stringify({
     tick:world.tick, villager:agent.name, position:agent.pos, hunger:agent.hunger, energy:agent.energy,
     age:AGE_NAMES[world.civ.age-1], stockpile:world.civ, inventory:agent.inventory,
     townCenter:world.objects.find(o=>o.kind==='town_center')?.pos,
-    nearby:world.objects.filter(o=>near(o.pos,4)).map(o=>[o.kind,o.id,o.pos.x,o.pos.y]),
+    nearby:presentNearby(world.objects.filter(o=>near(o.pos,4)), values.condition==='neutral-readable'),
     villagers:world.agents.filter(a=>a.id!==agent.id&&near(a.pos,4)).map(a=>({id:a.id,name:a.name,pos:a.pos})),
     messages:agent.inbox, goals:agent.goals, memory:ledger.memory, sharedDiscoveries:sharedMemory, recent:ledger.recent,
   });
@@ -86,7 +94,7 @@ for (let turn=1; turn<=turns; turn++) {
   const agent=world.agents[(turn-1)%world.agents.length], ledger=ledgers.get(agent.id);
   agent.hunger=Math.min(100,agent.hunger+4);
   agent.energy=Math.max(0,agent.energy-3);
-  const input=values.condition==='neutral' ? neutralInput(agent,ledger) :
+  const input=values.condition!=='persona' ? neutralInput(agent,ledger) :
     {system:systemPrompt(agent,[...ledger.memory,...sharedMemory]),observation:observe(world,agent,ledger.recent)};
   const raw=await decide(input.system,input.observation,turn);
   const decision=parseReply(raw);

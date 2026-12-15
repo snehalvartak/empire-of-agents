@@ -64,7 +64,7 @@ async function load(condition){
  const version=++loadVersion;
  stop();play.disabled=previous.disabled=next.disabled=timeline.disabled=true;
  byId('provenance').textContent='Loading the recorded experiment…';
- const file=condition==='persona'?'persona-excerpt.json':'founding-island.json';
+ const file={persona:'persona-excerpt.json','neutral-readable':'readable-objects.json',neutral:'founding-island.json'}[condition];
  try {
   const embedded=typeof OFFLINE_RECORDINGS!=='undefined'?OFFLINE_RECORDINGS[condition]:null;
   const data=embedded??await fetch(file).then(r=>{if(!r.ok)throw Error(r.status);return r.json();});
@@ -85,3 +85,26 @@ async function load(condition){
 }
 byId('run').onchange=()=>load(byId('run').value);
 load('neutral');
+
+byId('comparison').addEventListener('toggle',async()=>{
+ if(!byId('comparison').open || byId('compare-output').childElementCount)return;
+ const out=byId('compare-output');
+ try{
+  const data=typeof OFFLINE_RECORDINGS!=='undefined'?OFFLINE_RECORDINGS:
+   Object.fromEntries(await Promise.all([['neutral','founding-island.json'],['neutral-readable','readable-objects.json']].map(async ([k,file])=>[k,await fetch(file).then(r=>{if(!r.ok)throw Error(r.status);return r.json();})])));
+  const a=data.neutral,b=data['neutral-readable'];
+  if(a.model!==b.model || a.seed!==b.seed || JSON.stringify(a.frames[0].snapshot)!==JSON.stringify(b.frames[0].snapshot))throw Error('Unmatched observations');
+  const count=Math.min(a.frames.length,b.frames.length)-1;
+  const table=document.createElement('table'),make=(tag,value)=>Object.assign(document.createElement(tag),{textContent:value});
+  const head=table.createTHead().insertRow();
+  ['First '+count+' turns','Accepted','Unknown resource','Movement turns'].forEach(s=>head.append(make('th',s)));
+  for(const [label,data] of [['Original',a],['Labeled IDs',b]]){
+   const f=data.frames.slice(1,count+1);
+   const accepted=f.filter(x=>x.moves.length&&x.moves.every(m=>m.ok)).length;
+   const unknown=f.filter(x=>x.moves.some(m=>!m.ok&&/no resource with that id/i.test(m.message))).length;
+   const movement=f.filter(x=>x.moves.some(m=>m.ok&&m.events.some(e=>e.type==='move'))).length;
+   const row=table.insertRow();row.append(make('th',label),make('td',accepted),make('td',unknown),make('td',movement));
+  }
+  out.replaceChildren(table,make('p','Paired snapshots, not replicated results: one run per condition. An accepted action is not necessarily a useful action.'));
+ }catch{out.textContent='Comparable recordings unavailable.';}
+});

@@ -34,3 +34,16 @@ The neutral recording contains 24 turns. The persona recording contains the firs
 The GGUF file used for both recordings had SHA-256 `6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e`. Run data is generated, recorded behavior; no failure was edited out of either published time window.
 
 Run `node scripts/export-autonomy-demo.mjs /path/to/Founding-Island-Replay.html` to package both recordings into a standalone offline HTML file.
+
+### Object-reference follow-up
+
+The `neutral-readable` condition changes only the representation of nearby objects (`id`, `kind`, `x` and `y` as named fields) and explains which field to copy into an `object_id` argument. Objects are neither ranked nor filtered differently, and the runner never corrects an invalid choice. This tests presentation friction, not a training intervention.
+
+```sh
+node scripts/autonomy-run.mjs --model qwen2.5:1.5b --turns 16 --seed 17 --condition neutral-readable --out readable.json
+node scripts/compare-autonomy-runs.mjs public/experiments/founding-island.json public/experiments/readable-objects.json
+```
+
+The checked-in follow-up uses the same GGUF hash, starting snapshot and sampling seed as the original pilot. The comparator automatically uses the shared turn window and verifies the model label, seed, and opening snapshot. For longer runs, compare across multiple seeds as well as different model sizes; the model is deliberately not rewarded for age advancement.
+
+In the matched first 16 turns, unknown resource errors fell from **10 to 2**, but successful turns stayed **2 of 16** and neither villager moved. The clearer representation changed which mistakes the model made, not whether the island progressed. Treat this as a single paired pilot. The replay compares both runs and preserves rejections. The next engineering check should bring the headless runner's skill, territory, and bond effects into parity before measuring longer-run social or skill behavior.

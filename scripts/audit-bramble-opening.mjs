@@ -1,16 +1,25 @@
 import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 
-if(process.argv.length!==4) throw Error('Usage: node scripts/audit-bramble-opening.mjs CONTROL.json NO-ADJACENT-GOLD.json');
+if(process.argv.length!==4) throw Error('Usage: node scripts/audit-bramble-opening.mjs CONTROL.json OPENING-VARIANT.json');
 const [control,variant]=process.argv.slice(2).map(f=>JSON.parse(readFileSync(f,'utf8')));
 const matching=['seed','model','condition','layout','addresses','reach','carryFacts','promptInterface','effects','environmentRandom','plannedTurns'];
-const opening=structuredClone(variant.frames[0]?.snapshot);
-const gold=opening?.objects.find(o=>o.id==='res_62'&&o.kind==='gold_mine');
-if(!gold||gold.pos.x!==18||gold.pos.y!==3||control.openingVariant||
- variant.openingVariant!=='bramble-gold-out-of-reach-v1'||matching.some(k=>control[k]!==variant[k]))
+const expected=structuredClone(control.frames[0]?.snapshot);
+const opening=variant.frames[0]?.snapshot;
+if(!expected||!opening||control.openingVariant||matching.some(k=>control[k]!==variant[k]))
  throw Error('Expected matched control and Bramble opening variant.');
-gold.pos={x:19,y:2};
-if(!isDeepStrictEqual(opening,control.frames[0]?.snapshot)) throw Error('Opening snapshots differ in more than gold placement.');
+if(variant.openingVariant==='bramble-gold-out-of-reach-v1'){
+ const gold=expected.objects.find(o=>o.id==='res_62'&&o.kind==='gold_mine'&&o.pos.x===19&&o.pos.y===2);
+ if(!gold)throw Error('Missing expected opening mine.');
+ gold.pos={x:18,y:3};
+}else if(variant.openingVariant==='bramble-no-visible-objects-v1'){
+ const spawn=expected.agents.find(a=>a.name==='Bramble')?.pos;
+ if(!spawn)throw Error('Missing Bramble spawn.');
+ const before=expected.objects.length;
+ expected.objects=expected.objects.filter(o=>Math.max(Math.abs(o.pos.x-spawn.x),Math.abs(o.pos.y-spawn.y))>4);
+ if(before-expected.objects.length!==16)throw Error('Unexpected opening object count.');
+}else throw Error('Unknown Bramble opening variant.');
+if(!isDeepStrictEqual(expected,opening)) throw Error('Opening changed beyond the expected object intervention.');
 const matchedTurns=Math.min(control.frames.length,variant.frames.length)-1;
 function select(trace){
  const before=trace.frames[0].snapshot.agents.find(a=>a.name==='Bramble');
@@ -31,6 +40,6 @@ function select(trace){
  return {firstDecisionBeforeOwnFeedback:samples[0]??null,
   nextThreeDecisions:samples.slice(1),distinctEndpointsIncludingSpawn:endpoints.size};
 }
-const out={seed:control.seed,matchedTurns,baseline:select(control),variant:select(variant)};
+const out={seed:control.seed,openingVariant:variant.openingVariant,matchedTurns,baseline:select(control),variant:select(variant)};
 if(!out.baseline.firstDecisionBeforeOwnFeedback||!out.variant.firstDecisionBeforeOwnFeedback) throw Error('No paired Bramble turns.');
 console.log(JSON.stringify(out,null,2));

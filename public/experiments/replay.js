@@ -83,7 +83,7 @@ play.onclick=()=>{
 };
 next.onclick=()=>{stop();seek(cursor+1);};previous.onclick=()=>{stop();seek(cursor-1);};
 timeline.oninput=()=>{stop();seek(Number(timeline.value));};
-const files={persona:'persona-excerpt.json','neutral-readable':'readable-objects.json',neutral:'founding-island.json','split-free':'split-free.json','split-observed':'split-observed.json',
+const files={'long-baseline':'long-run-seed17.json','long-carry':'long-run-seed17-carry.json',persona:'persona-excerpt.json','neutral-readable':'readable-objects.json',neutral:'founding-island.json','split-free':'split-free.json','split-observed':'split-observed.json',
  'model-1p5b-17':'reach-facts.json','model-3b-17':'scale-3b-seed17.json',
  'model-1p5b-42':'scale-1p5b-seed42.json','model-3b-42':'scale-3b-seed42.json'};
 let loadVersion=0;
@@ -100,7 +100,7 @@ async function load(condition){
   byId('download').href=embedded ? 'data:application/json;charset=utf-8,'+encodeURIComponent(JSON.stringify(data)) : file;
   byId('download').download=file;
   run=data;cursor=0;play.disabled=timeline.disabled=run.frames.length<2;timeline.max=run.frames.length-1;stop();
-  byId('provenance').textContent='Recorded model run · '+run.model+' · seed '+run.seed+' · '+(run.layout==='split'?'separate starts':'shared territory')+' · '+timeline.max+' turns'+(run.completed?'':' · partial recording');
+  byId('provenance').textContent='Recorded model run · '+run.model+' · seed '+run.seed+' · '+(run.layout==='split'?'separate starts':'shared territory')+' · '+timeline.max+' turns'+(run.carryFacts?' · added carry facts':'')+(run.completed?'':' · partial recording');
   const turns=run.frames.slice(1), success=turns.filter(f=>f.moves.length&&f.moves.every(m=>m.ok)).length;
   const kinds=new Set(turns.filter(f=>f.action).map(f=>f.action.type));
   const invalid=turns.filter(f=>f.invalid).length;
@@ -158,4 +158,35 @@ byId('model-comparison').addEventListener('toggle',async()=>{
   }
   out.replaceChildren(table,entry('p','Two short paired seeds in the same simulated world. Not proof of a general model-size effect.'));
  }catch{out.textContent='Model comparison unavailable.';}
+});
+
+byId('carry-comparison').addEventListener('toggle',async()=>{
+ const details=byId('carry-comparison'),out=byId('carry-output');
+ if(!details.open||out.childElementCount)return;
+ try{
+  const table=document.createElement('table');
+  const add=(row,tag,label)=>{const cell=document.createElement(tag);cell.textContent=label;row.append(cell);};
+  const head=table.createTHead().insertRow();
+  ['Observation','Accepted','Position changed','Inventory full','Deposits'].forEach(label=>add(head,'th',label));
+  const conditions=['long-baseline','long-carry'];
+  const [baseline,carry]=await Promise.all(conditions.map(k=>typeof OFFLINE_RECORDINGS!=='undefined'?OFFLINE_RECORDINGS[k]:fetch(files[k]).then(r=>{if(!r.ok)throw Error(r.status);return r.json();})));
+  if(!baseline.completed||!carry.completed||baseline.carryFacts||!carry.carryFacts||baseline.frames.length!==carry.frames.length
+    ||baseline.model!==carry.model||baseline.seed!==carry.seed
+    ||JSON.stringify(baseline.frames[0].snapshot)!==JSON.stringify(carry.frames[0].snapshot)) throw Error('Unmatched recordings');
+  const body=table.createTBody();
+  for(const [label,trace] of [['Baseline',baseline],['Carry facts',carry]]){
+   const turns=trace.frames.slice(1);
+   const row=body.insertRow();
+   add(row,'th',label);
+   add(row,'td',turns.filter(f=>turnOutcome(f)==='Accepted').length+'/'+turns.length);
+   add(row,'td',turns.filter((f,i)=>f.snapshot.agents.some(a=>{
+     const b=trace.frames[i].snapshot.agents.find(o=>o.id===a.id);
+     return b&&(a.pos.x!==b.pos.x||a.pos.y!==b.pos.y);
+   })).length);
+   add(row,'td',turns.filter(f=>f.moves.some(m=>!m.ok&&m.message.includes('carrying enough'))).length);
+   add(row,'td',turns.filter(f=>f.moves.some(m=>m.ok&&m.type==='deposit')).length);
+  }
+  const note=document.createElement('p');note.textContent='One matched seed, 24 turns each. Neither run stocked the town. The baseline resumed at turn 17 without changing the earlier turns.';
+  out.replaceChildren(table,note);
+ }catch{out.textContent='Comparable 24-turn recordings unavailable.';}
 });

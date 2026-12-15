@@ -9,6 +9,8 @@ Object.assign(runs,{
  'model-1p5b-42':JSON.parse(read('scale-1p5b-seed42.json')),'model-3b-42':JSON.parse(read('scale-3b-seed42.json')),
 });
 if (Object.entries(runs).some(([k,r])=>k.startsWith('model-')&&!r.completed)) throw Error('All model-comparison traces must be complete');
+Object.assign(runs,{'long-baseline':JSON.parse(read('long-run-seed17.json')),'long-carry':JSON.parse(read('long-run-seed17-carry.json'))});
+if (!runs['long-baseline'].completed || !runs['long-carry'].completed) throw Error('Complete paired long runs required');
 const safeJson=JSON.stringify(runs).replaceAll('<','\\u003c');
 const html=read('index.html')
   .replace('<link rel="stylesheet" href="replay.css">',()=>'<style>'+read('replay.css')+'</style>')

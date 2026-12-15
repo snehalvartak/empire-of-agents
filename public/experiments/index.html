@@ -9,7 +9,7 @@
 <main>
 <header><p class="eyebrow">Empire of Agents / Field notes 01</p>
 <h1>Founding Island</h1><p class="sub">Two villagers. One world. No assigned objective.</p>
-<label class="run-label" for="run">Recording <select id="run"><option value="model-3b-17">3B model · seed 17</option><option value="model-1p5b-17">1.5B model · seed 17</option><option value="model-3b-42">3B model · seed 42</option><option value="model-1p5b-42">1.5B model · seed 42</option><option value="split-observed">Split starts · observed IDs</option><option value="split-free">Split starts · free-text IDs</option><option value="neutral">Minimal instructions</option><option value="neutral-readable">Minimal with labeled object IDs</option><option value="persona">Original persona prompt</option></select></label>
+<label class="run-label" for="run">Recording <select id="run"><option value="long-baseline">24 turns · baseline</option><option value="long-carry">24 turns · added carry facts</option><option value="model-3b-17">3B model · seed 17</option><option value="model-1p5b-17">1.5B model · seed 17</option><option value="model-3b-42">3B model · seed 42</option><option value="model-1p5b-42">1.5B model · seed 42</option><option value="split-observed">Split starts · observed IDs</option><option value="split-free">Split starts · free-text IDs</option><option value="neutral">Minimal instructions</option><option value="neutral-readable">Minimal with labeled object IDs</option><option value="persona">Original persona prompt</option></select></label>
 <p id="provenance" role="status">Loading the recorded experiment…</p></header>
 <section class="layout" aria-label="Experiment replay">
 <article class="map paper">
@@ -29,6 +29,7 @@
 <section class="paper method"><h2>What this shows</h2>
 <p>The spectator can only navigate the recording. Neither condition assigns a task, reward, or opening strategy. The neutral condition uses world facts and action formats; the original persona condition adds personality and exploration suggestions. Both conditions use the engine’s normal feedback.</p>
 <p id="result"></p>
+<details id="carry-comparison"><summary>Compare the two 24-turn recordings</summary><div id="carry-output" role="status"></div></details>
 <details id="model-comparison"><summary>Compare models at the same seed</summary><div id="model-output" role="status"></div></details>
 <details id="comparison"><summary>Compare object addressing at split starts</summary><div id="compare-output" role="status"></div></details><p>This is an exploratory observation, not a reproduction of the 30-hour Eko study. Real-time multiplayer, hosted inference, and long-horizon claims are out of scope for this demo.</p>
 <p><a href="https://arxiv.org/html/2610.07130v1">Research reference: Is this machine playing?</a> · <a id="download" href="founding-island.json" download>Download this run’s data</a></p></section>

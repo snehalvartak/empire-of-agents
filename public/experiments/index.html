@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Founding Island | Empire of Agents</title>
+<link rel="stylesheet" href="replay.css">
+</head>
+<body>
+<main>
+<header><p class="eyebrow">Empire of Agents / Field notes 01</p>
+<h1>Founding Island</h1><p class="sub">Two villagers. One world. No assigned objective.</p>
+<label class="run-label" for="run">Recording <select id="run"><option value="neutral">Minimal instructions</option><option value="persona">Original persona prompt</option></select></label>
+<p id="provenance" role="status">Loading the recorded experiment…</p></header>
+<section class="layout" aria-label="Experiment replay">
+<article class="map paper">
+<div class="row"><h2>Island atlas</h2><span id="age" class="badge"></span></div>
+<canvas id="island" width="940" height="600" role="img" aria-label="Founding Island territories and villager positions"></canvas>
+<div class="legend" id="legend"></div>
+<div class="transport"><button id="play" disabled>Play replay</button><button id="previous" disabled aria-label="Previous turn">‹</button><button id="next" disabled aria-label="Next turn">›</button><output id="turn"></output></div>
+<input id="timeline" aria-label="Turn in replay" type="range" min="0" value="0" disabled>
+<div id="stock" class="row stats" aria-label="Stockpile"></div>
+</article>
+<aside class="paper chronicle"><p class="eyebrow">Observable behavior</p><h2>Village chronicle</h2>
+<div id="current" class="current" aria-live="polite"></div>
+<details><summary>Inspect selected action</summary><pre id="action-detail"></pre></details>
+<ol id="history" reversed></ol></aside>
+</section>
+<section class="paper method"><h2>What this shows</h2>
+<p>The spectator can only navigate the recording. Neither condition assigns a task, reward, or opening strategy. The neutral condition uses world facts and action formats; the original persona condition adds personality and exploration suggestions. Both conditions use the engine’s normal feedback.</p>
+<p id="result"></p><p>This is an exploratory observation, not a reproduction of the 30-hour Eko study. Real-time multiplayer, hosted inference, and long-horizon claims are out of scope for this demo.</p>
+<p><a href="https://arxiv.org/html/2610.07130v1">Research reference: Is this machine playing?</a> · <a id="download" href="founding-island.json" download>Download this run’s data</a></p></section>
+</main><script src="replay.js"></script>
+</body></html>

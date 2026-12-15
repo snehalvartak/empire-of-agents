@@ -160,7 +160,7 @@ export async function callBrain(
   return parsed;
 }
 
-function parseReply(content: string): BrainDecision {
+export function parseReply(content: string): BrainDecision {
   const jsonMatch = content.match(/\{[\s\S]*\}/);
   if (!jsonMatch) {
     return { thought: content.trim().slice(0, 220), action: { type: 'wait', data: {} }, fallback: true, rawReply: content.slice(0, 300) };

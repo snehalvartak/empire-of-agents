@@ -80,3 +80,25 @@ retry policy. Previous recordings are intentionally unchanged.
 and re-executes the exact model decisions from the previously recorded split
 run. The action outcomes match, while Bramble's successful training now
 records 2 XP. The re-execution is not a new model run.
+
+### Reach-information follow-up
+
+A paired split-start test holds the model, seed, world, observed-ID decoder,
+and shared effects fixed. The additional `--reach facts` condition adds
+`within_reach` to every visible object's existing record. It does not tell the
+villager to move or gather, propose a target, reorder the observation, or make
+an otherwise invalid action pass. The boolean uses the same diagonal reach
+calculation as gathering and cube pickup. It describes distance, not whether
+the object can be harvested or the action will succeed.
+
+Use `node scripts/compare-autonomy-runs.mjs public/experiments/reach-hidden.json public/experiments/reach-facts.json`.
+The JSON files are fresh local model runs, unlike the replay-based parity
+test. They include accepted and rejected actions. The paired result is a
+single-seed probe, not a measured general improvement.
+
+Result: both runs accepted 2 of 10 turns, with zero unknown IDs and no age
+advance. Out-of-reach failures were 8 without the flag and 7 with it. Alder
+chose to move to the Town Center in the flagged run; neither moved in the
+control. An explicit distance fact was insufficient to improve accepted
+actions. The next useful test is a stronger local model on the same setup,
+not adding hidden prompts or silently choosing a valid action for it.

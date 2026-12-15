@@ -8,7 +8,7 @@ import { parseArgs } from 'node:util';
 import { renameSync, writeFileSync } from 'node:fs';
 import { applyHeadlessResult } from './headless-effects.mjs';
 import { presentNearby } from './resource-references.mjs';
-import { nearbyObjects, observedAddressSchema, startingLocations } from './observation-addresses.mjs';
+import { annotateReach, nearbyObjects, observedAddressSchema, startingLocations } from './observation-addresses.mjs';
 import { ACTION_DEFS } from '../src/sim/actions.ts';
 import { parseReply, systemPrompt } from '../src/sim/brain.ts';
 import { seedObjects, nextIdFor, STARTING_VILLAGERS, observe, step, planSteps, TERRITORIES, ROADS, GRID_SIZE, AGE_NAMES, AGE_COSTS, BUILD_COSTS } from '../src/sim/world.ts';
@@ -22,6 +22,7 @@ const { values } = parseArgs({ options: {
   adapter: { type: 'string' },
   layout: {type:'string',default:'together'},
   addresses: {type:'string',default:'free'},
+  reach: {type:'string',default:'hidden'},
 }});
 const turns = Number(values.turns), seed = Number(values.seed);
 if (!Number.isInteger(turns) || turns < 1 || turns > 1000 || !Number.isInteger(seed)) throw Error('Use 1–1000 turns and an integer seed.');
@@ -29,6 +30,7 @@ if (!['neutral','neutral-readable','persona'].includes(values.condition)) throw 
 if (!['together','split'].includes(values.layout)) throw Error('Layout must be together or split.');
 if (!['free','observed'].includes(values.addresses)) throw Error('Addresses must be free or observed.');
 if (values.addresses==='observed' && values.condition!=='neutral-readable') throw Error('Observed addresses require neutral-readable observations.');
+if (!['hidden','facts'].includes(values.reach) || (values.reach==='facts' && values.condition!=='neutral-readable')) throw Error('Use hidden or facts in the readable condition.');
 const responseSchema = { type: 'object', additionalProperties: false, required: ['thought','action'], properties: {
   thought: { type: 'string', description: 'Brief statement of intended action' },
   action: { type: 'object', additionalProperties: false, required: ['type','data'], properties: {
@@ -60,7 +62,7 @@ const possibleRespawns = new Map();
 const ledgers = new Map(world.agents.map(a => [a.id, {recent:[], memory:[]}]));
 const sharedMemory = [];
 const frames = [{snapshot:structuredClone(world), line:'Two villagers arrive on Founding Island.'}];
-const data = {version:1, effects:'shared-xp-territory-bonds-v1', model:values.model, condition:values.condition, layout:values.layout, addresses:values.addresses, seed, plannedTurns:turns,
+const data = {version:1, effects:'shared-xp-territory-bonds-v1', model:values.model, condition:values.condition, layout:values.layout, addresses:values.addresses, reach:values.reach, seed, plannedTurns:turns,
   environment:{size:GRID_SIZE,territories:TERRITORIES,roads:ROADS}, frames, completed:false};
 const save = () => {
   const temp = values.out + '.' + process.pid + '.tmp';
@@ -83,11 +85,12 @@ function neutralInput(agent, ledger) {
       'Each nearby object has an id, kind, x, and y. An object_id argument is the exact id string, not the kind or its coordinates.',
     ] : []),
   ].join('\n');
+  const nearby=presentNearby(nearbyObjects(world,agent), values.condition==='neutral-readable');
   const observation = JSON.stringify({
     tick:world.tick, villager:agent.name, position:agent.pos, hunger:agent.hunger, energy:agent.energy,
     age:AGE_NAMES[world.civ.age-1], stockpile:world.civ, inventory:agent.inventory,
     townCenter:world.objects.find(o=>o.kind==='town_center')?.pos,
-    nearby:presentNearby(nearbyObjects(world,agent), values.condition==='neutral-readable'),
+    nearby:values.reach==='facts'?annotateReach(nearby,agent):nearby,
     villagers:world.agents.filter(a=>a.id!==agent.id&&near(a.pos,4)).map(a=>({id:a.id,name:a.name,pos:a.pos})),
     messages:agent.inbox, goals:agent.goals, traits:agent.traits??{}, relationships:agent.relationships??[], memory:ledger.memory, sharedDiscoveries:sharedMemory, recent:ledger.recent,
   });

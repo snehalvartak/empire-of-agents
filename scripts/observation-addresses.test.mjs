@@ -57,3 +57,13 @@ test('the world permits local walking and wandering but rejects open water and o
  assert.equal(step(world,a.id,{type:'goto',data:{x:20,y:3}}).ok,false);
  assert.deepEqual(a.pos,onLand);
 });
+
+test('reach marks adjacent and diagonal objects without dropping farther objects',async()=>{
+ const {annotateReach}=await import('./observation-addresses.mjs');
+ const objects=[{id:'near',kind:'tree',x:4,y:4},{id:'far',kind:'berry_bush',x:5,y:3}];
+ const visible=annotateReach(objects,{pos:{x:3,y:3}});
+ assert.deepEqual(visible,[
+   {...objects[0],within_reach:true},{...objects[1],within_reach:false}
+ ]);
+ assert.equal(objects[0].within_reach,undefined);
+});

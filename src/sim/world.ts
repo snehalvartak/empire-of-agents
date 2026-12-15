@@ -129,6 +129,11 @@ export function isRoad(p: GridPos): boolean {
   return ROADS.some((r) => r.cells.some((c) => c.x === p.x && c.y === p.y));
 }
 
+/** Gathering and pickup both allow one tile of reach, including diagonals. */
+export function objectWithinReach(actor: GridPos, object: GridPos): boolean {
+  return Math.max(Math.abs(actor.x-object.x), Math.abs(actor.y-object.y)) <= 1;
+}
+
 export function territoryAt(p: GridPos): TerritoryId | null {
   for (const def of TERRITORIES) {
     if (inTerritory(p, def)) return def.id;
@@ -491,8 +496,7 @@ export function step(
         obj = findObject(snapshot, action.data.object_id);
         if (!obj) return { ok: false, message: 'No resource with that id exists here (it may be depleted already). Pick an id from "You see nearby", or gather_nearest once a resource is beside you.', events };
       }
-      const reach = Math.max(Math.abs(obj.pos.x - agent.pos.x), Math.abs(obj.pos.y - agent.pos.y));
-      if (reach > 1) {
+      if (!objectWithinReach(agent.pos, obj.pos)) {
         return { ok: false, message: `The ${obj.kind.replace('_', ' ')} is beyond arm's reach. March onto or right beside it first (goto).`, events };
       }
       const res = nodeResource(obj.kind);
@@ -628,8 +632,7 @@ export function step(
       if (obj.kind !== 'cube') {
         return { ok: false, message: `The ${obj.kind.replace('_', ' ')} cannot be picked up. Only the strange cubes can — gather resources instead, or goto a cube first.`, events };
       }
-      const reach = Math.max(Math.abs(obj.pos.x - agent.pos.x), Math.abs(obj.pos.y - agent.pos.y));
-      if (reach > 1) return { ok: false, message: `The cube is at (${obj.pos.x}, ${obj.pos.y}) — march onto or beside it first.`, events };
+      if (!objectWithinReach(agent.pos, obj.pos)) return { ok: false, message: `The cube is at (${obj.pos.x}, ${obj.pos.y}) — march onto or beside it first.`, events };
       if (agent.inventory.includes('cube')) {
         return { ok: false, message: 'You already carry a cube. Place or throw it before picking up another.', events };
       }

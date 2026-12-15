@@ -17,5 +17,5 @@ test('limit counts only the matched window and separates model and engine failur
     {snapshot:s,moves:[],invalid:true},
     {snapshot:s,moves:[{ok:true,events:[]}]},
   ];
-  assert.deepEqual(summarizeRun(frames,3),{turns:3,accepted:1,rejected:1,invalid:1,unknownObject:1,moved:1,finalAge:1});
+  assert.deepEqual(summarizeRun(frames,3),{turns:3,accepted:1,rejected:1,invalid:1,unknownObject:1,outOfReach:0,moved:1,finalAge:1});
 });

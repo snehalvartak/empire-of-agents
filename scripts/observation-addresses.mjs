@@ -1,4 +1,4 @@
-import { territoryAt } from '../src/sim/world.ts';
+import { objectWithinReach, territoryAt } from '../src/sim/world.ts';
 
 /** The separated start changes only Bramble's spawn. Both still use the same world and rules. */
 export function startingLocations(cast, layout) {
@@ -22,4 +22,9 @@ export function observedAddressSchema(schema,objects) {
     object_id:ids.length ? {type:'string',enum:ids} : {type:'null'},
   };
   return result;
+}
+
+/** State only: no sorting, filtering, or estimate of whether the action itself is valid. */
+export function annotateReach(objects, actor) {
+  return objects.map(o=>({...o, within_reach:objectWithinReach(actor.pos,{x:o.x,y:o.y})}));
 }

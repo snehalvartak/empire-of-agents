@@ -28,3 +28,17 @@ export function observedAddressSchema(schema,objects) {
 export function annotateReach(objects, actor) {
   return objects.map(o=>({...o, within_reach:objectWithinReach(actor.pos,{x:o.x,y:o.y})}));
 }
+
+/** Carry and location facts only. Distance counts tiles by axis, not a land path. */
+export function carryObservation(world, actor, visibleObjects) {
+  const center = world.objects.find(o => o.kind === 'town_center');
+  const facts = { remaining_carry_slots: Math.max(0, 2 - actor.inventory.length) };
+  if (center && visibleObjects.some(o => o.id === center.id)) {
+    const distance = Math.abs(actor.pos.x - center.pos.x) + Math.abs(actor.pos.y - center.pos.y);
+    facts.visible_town_center = {
+      id: center.id, x: center.pos.x, y: center.pos.y,
+      manhattan_distance: distance, within_deposit_reach: distance <= 1,
+    };
+  }
+  return facts;
+}

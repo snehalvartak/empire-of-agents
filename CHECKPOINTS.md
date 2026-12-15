@@ -30,3 +30,25 @@ hashes of the prompt, observation and response schema, so comparison checks the
 model-facing interface as well as actor order, results and positions. This is
 a deterministic fixture, not a claim that independent real inference runs
 produce identical fresh decisions.
+
+## Paired carry-state pilot
+
+Use the same 3B GGUF and CPU adapter described in [MODEL_COMPARISON.md](MODEL_COMPARISON.md):
+```sh
+node scripts/autonomy-run.mjs --adapter ./local-gguf-adapter.mjs \
+  --model Qwen2.5-3B-Instruct-Q4_K_M --turns 24 --seed 17 \
+  --condition neutral-readable --layout split --addresses observed --reach facts \
+  --carry-facts --checkpoint ../empire-long-run/seed17-carry.chk \
+  --out ../empire-long-run/seed17-carry.json
+```
+
+The control omits `--carry-facts` and uses distinct filenames. The earlier
+24-turn completed trace is its recorded control. The new opt-in field reports
+remaining slots and, only if visible in the normal nearby list, the same Town
+Center's address, Manhattan tile distance (not a path length), and whether
+the villager is in physical deposit range. Reach does not imply the villager
+has a depositable resource. The baseline already showed the Town Center
+coordinates globally; that existing field is left unchanged. The system
+prompt, grammar, actions and engine are unchanged. Compare the same number
+of recorded turns and keep the full action and failure log. One pair is a
+pilot, not a conclusion that the change helps across seeds.

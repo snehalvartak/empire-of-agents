@@ -17,6 +17,7 @@ import { seedObjects, nextIdFor, STARTING_VILLAGERS, observe, step, planSteps, T
 
 const { values } = parseArgs({ options: {
   model: { type: 'string', default: 'qwen2.5:1.5b' },
+  'minimal-interface': { type:'boolean' },
   'carry-facts': { type:'boolean' },
   checkpoint: { type: 'string' },
   resume: { type: 'boolean', default:false },
@@ -37,6 +38,7 @@ if (!['free','observed'].includes(values.addresses)) throw Error('Addresses must
 if (values.addresses==='observed' && values.condition!=='neutral-readable') throw Error('Observed addresses require neutral-readable observations.');
 if (!['hidden','facts'].includes(values.reach) || (values.reach==='facts' && values.condition!=='neutral-readable')) throw Error('Use hidden or facts in the readable condition.');
 if (values['carry-facts'] && (values.condition !== 'neutral-readable' || values.reach !== 'facts')) throw Error('--carry-facts requires neutral-readable observations with reach facts.');
+if (values['minimal-interface'] && values.condition === 'persona') throw Error('--minimal-interface requires a neutral condition.');
 const responseSchema = { type: 'object', additionalProperties: false, required: ['thought','action'], properties: {
   thought: { type: 'string', description: 'Brief statement of intended action' },
   action: { type: 'object', additionalProperties: false, required: ['type','data'], properties: {
@@ -68,6 +70,7 @@ const sharedMemory = restored?.sharedMemory ?? [];
 const frames = restored?.data.frames ?? [{snapshot:structuredClone(world), line:'Two villagers arrive on Founding Island.'}];
 const data = restored?.data ?? {version:1, environmentRandom:'lcg32-v1', effects:'shared-xp-territory-bonds-v1', model:values.model, condition:values.condition, layout:values.layout, addresses:values.addresses, reach:values.reach, seed, plannedTurns:turns,
   ...(values['carry-facts'] ? {carryFacts:true} : {}),
+  ...(values['minimal-interface'] ? {promptInterface:'minimal-v1'} : {}),
   environment:{size:GRID_SIZE,territories:TERRITORIES,roads:ROADS}, frames, completed:false};
 let randomState = restored?.randomState ?? (seed >>> 0);
 const random = () => {
@@ -112,9 +115,11 @@ function neutralInput(agent, ledger) {
   const system = [
     'You control one embodied villager. Select one world action per turn. No task, victory condition, score, or behavioral instruction is assigned.',
     'Return JSON: {"thought":"short statement of the action you intend","action":{"type":"action name","data":{}}}.',
+    ...(values['minimal-interface'] ? [] : [
     'Coordinates are grid tiles. Land and roads are walkable. goto finds a land path. Carry at most two items. Gathering works at reach one; deposit works at the Town Center or beside it. wait restores energy. eat uses food at the Town Center. chat and gift require proximity. Builds and age changes consume shared stock.',
     'Building costs (name, wood, stone, gold): '+JSON.stringify(costs),
     'Age costs (wood, food, gold): '+JSON.stringify(AGE_COSTS.slice(1))+'; wonder requires the final age.',
+    ]),
     'Action formats:\n'+rules,
     ...(values.condition==='neutral-readable' ? [
       'Each nearby object has an id, kind, x, and y. An object_id argument is the exact id string, not the kind or its coordinates.',

@@ -4,8 +4,10 @@
  * Usage: node scripts/autonomy-run.mjs --model qwen2.5:1.5b --turns 40 --out neutral.json
  * Defaults to a local Ollama OpenAI-compatible endpoint. A local GGUF adapter is also supported.
  */
-import { parseArgs } from 'node:util';
-import { renameSync, writeFileSync } from 'node:fs';
+import { isDeepStrictEqual, parseArgs } from 'node:util';
+import { closeSync, existsSync, fsyncSync, openSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { serialize, deserialize } from 'node:v8';
 import { applyHeadlessResult } from './headless-effects.mjs';
 import { presentNearby } from './resource-references.mjs';
 import { annotateReach, nearbyObjects, observedAddressSchema, startingLocations } from './observation-addresses.mjs';
@@ -15,6 +17,8 @@ import { seedObjects, nextIdFor, STARTING_VILLAGERS, observe, step, planSteps, T
 
 const { values } = parseArgs({ options: {
   model: { type: 'string', default: 'qwen2.5:1.5b' },
+  checkpoint: { type: 'string' },
+  resume: { type: 'boolean', default:false },
   turns: { type: 'string', default: '40' },
   out: { type: 'string', default: 'autonomy-run.json' },
   condition: { type: 'string', default: 'neutral' },
@@ -38,6 +42,53 @@ const responseSchema = { type: 'object', additionalProperties: false, required: 
     data: { type: 'object', additionalProperties: true },
   }},
 }};
+const checkpoint = values.checkpoint && resolve(values.checkpoint);
+if (values.resume && !checkpoint) throw Error('--resume requires --checkpoint.');
+if (checkpoint && checkpoint === resolve(values.out)) throw Error('Checkpoint and replay must be different paths.');
+const config = { ...values, out:resolve(values.out), checkpoint, resume:false,
+  endpoint:process.env.AUTONOMY_ENDPOINT, gguf:process.env.AUTONOMY_GGUF,
+  llama:process.env.AUTONOMY_LLAMA_MODULE, threads:process.env.AUTONOMY_THREADS };
+if (checkpoint && !values.resume && (existsSync(checkpoint) || existsSync(values.out))) throw Error('Output exists. Use --resume for the original checkpoint or new filenames.');
+const restored = values.resume ? deserialize(readFileSync(checkpoint)) : null;
+if (values.resume && (!restored || restored.version !== 1 || !isDeepStrictEqual(restored.config, config))) {
+  throw Error('Checkpoint version or run configuration mismatch.');
+}
+const objects = seedObjects();
+const world = restored?.world ?? {
+  tick: 0, objects, nextId: nextIdFor(objects), civ: {age:1,wood:0,food:0,gold:0,stone:0},
+  agents: startingLocations(STARTING_VILLAGERS,values.layout).map((v, i) => ({...v, island:v.territory, pos:{...v.pos},
+    id:'villager'+i, model:values.model, mood:'neutral', status:'idle', hunger:0, energy:100, inventory:[], goals:[], inbox:[],
+  })),
+};
+const possibleRespawns = restored?.possibleRespawns ?? new Map();
+const ledgers = restored?.ledgers ?? new Map(world.agents.map(a => [a.id, {recent:[], memory:[]}]));
+const sharedMemory = restored?.sharedMemory ?? [];
+const frames = restored?.data.frames ?? [{snapshot:structuredClone(world), line:'Two villagers arrive on Founding Island.'}];
+const data = restored?.data ?? {version:1, environmentRandom:'lcg32-v1', effects:'shared-xp-territory-bonds-v1', model:values.model, condition:values.condition, layout:values.layout, addresses:values.addresses, reach:values.reach, seed, plannedTurns:turns,
+  environment:{size:GRID_SIZE,territories:TERRITORIES,roads:ROADS}, frames, completed:false};
+let randomState = restored?.randomState ?? (seed >>> 0);
+const random = () => {
+  randomState = (Math.imul(1664525, randomState) + 1013904223) >>> 0;
+  return randomState / 2 ** 32;
+};
+const atomicWrite = (path, content) => {
+  const temp = path + '.' + process.pid + '.tmp';
+  writeFileSync(temp, content, {mode:0o600, flush:true});
+  renameSync(temp, path);
+  const directory = openSync(dirname(path), 'r');
+  try { fsyncSync(directory); } finally { closeSync(directory); }
+};
+const save = () => {
+  if (checkpoint) atomicWrite(checkpoint, serialize({
+    version:1, config, world, possibleRespawns, ledgers, sharedMemory, randomState, data,
+  }));
+  atomicWrite(values.out, JSON.stringify(data));
+};
+if (!restored) save();
+if (data.completed) {
+  atomicWrite(values.out, JSON.stringify(data));
+  process.exit(0);
+}
 const adapter = values.adapter ? (await import(values.adapter)).makeDecider : null;
 const decide = adapter ? await adapter(responseSchema, seed) : async (system, observation, turn, schema = responseSchema) => {
   const url = new URL(process.env.AUTONOMY_ENDPOINT || 'http://127.0.0.1:11434/v1/chat/completions');
@@ -51,25 +102,6 @@ const decide = adapter ? await adapter(responseSchema, seed) : async (system, ob
   if (!response.ok) throw Error('Local inference failed (HTTP ' + response.status + ')');
   return (await response.json()).choices?.[0]?.message?.content ?? '';
 };
-const objects = seedObjects();
-const world = {
-  tick: 0, objects, nextId: nextIdFor(objects), civ: {age:1,wood:0,food:0,gold:0,stone:0},
-  agents: startingLocations(STARTING_VILLAGERS,values.layout).map((v, i) => ({...v, island:v.territory, pos:{...v.pos},
-    id:'villager'+i, model:values.model, mood:'neutral', status:'idle', hunger:0, energy:100, inventory:[], goals:[], inbox:[],
-  })),
-};
-const possibleRespawns = new Map();
-const ledgers = new Map(world.agents.map(a => [a.id, {recent:[], memory:[]}]));
-const sharedMemory = [];
-const frames = [{snapshot:structuredClone(world), line:'Two villagers arrive on Founding Island.'}];
-const data = {version:1, effects:'shared-xp-territory-bonds-v1', model:values.model, condition:values.condition, layout:values.layout, addresses:values.addresses, reach:values.reach, seed, plannedTurns:turns,
-  environment:{size:GRID_SIZE,territories:TERRITORIES,roads:ROADS}, frames, completed:false};
-const save = () => {
-  const temp = values.out + '.' + process.pid + '.tmp';
-  writeFileSync(temp, JSON.stringify(data));
-  renameSync(temp, values.out);
-};
-save();
 const rules = Object.values(ACTION_DEFS).map(({catalog}) => catalog.split(/\s\s+/)[0]).join('\n');
 const costs = Object.entries(BUILD_COSTS).map(([name,c])=>[name,c.wood,c.stone,c.gold]);
 function neutralInput(agent, ledger) {
@@ -96,7 +128,7 @@ function neutralInput(agent, ledger) {
   });
   return {system,observation};
 }
-for (let turn=1; turn<=turns; turn++) {
+for (let turn=frames.length; turn<=turns; turn++) {
   world.tick=turn;
   for (const [id,item] of possibleRespawns) if (turn>=item.tick) {
     world.objects.push(item.object); possibleRespawns.delete(id);
@@ -118,7 +150,7 @@ for (let turn=1; turn<=turns; turn++) {
       moves.push({type:action.type,ok:false,message:'Object address not in this turn’s observation. No action was substituted.',events:[]});break;
     }
     const before=new Map(world.objects.map(o=>[o.id,o]));
-    const result=step(world,agent.id,action);
+    const result=step(world,agent.id,action,random);
     applyHeadlessResult(world,agent,action,result);
     moves.push({type:action.type,ok:result.ok,message:result.message,events:result.events});
     if (!result.ok) break;

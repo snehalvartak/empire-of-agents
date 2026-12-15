@@ -411,7 +411,8 @@ function clampInt(v: unknown, lo: number, hi: number): number {
 export function step(
   snapshot: WorldSnapshot,
   agentId: string,
-  action: ActionInput
+  action: ActionInput,
+  random: () => number = Math.random
 ): ActionResult {
   const agent = snapshot.agents.find((a) => a.id === agentId);
   if (!agent) return { ok: false, message: 'Unknown villager — no such villager stands in the empire. Try again on your next turn.', events: [] };
@@ -706,7 +707,7 @@ export function step(
         }
         // two different tiles: a spot, once used, is not drawn again (no two cubes stacked on one tile)
         for (let i = 0; i < Math.min(2, spots.length); i++) {
-          const p = spots.splice(Math.floor(Math.random() * spots.length), 1)[0];
+          const p = spots.splice(Math.floor(random() * spots.length), 1)[0];
           const id = allocId(snapshot, 'cube');
           snapshot.objects.push({ id, territory: territoryAt(p) ?? agent.island, pos: p, kind: 'cube', builtBy: 'the Standing Rock' });
           spawned.push({ id, pos: p, by: 'the Standing Rock' });
@@ -847,7 +848,7 @@ export function step(
       }
       const fresh = options.filter((p) => !recent.has(`${p.x},${p.y}`));
       const pool = fresh.length ? fresh : options;
-      const next = pool[Math.floor(Math.random() * pool.length)];
+      const next = pool[Math.floor(random() * pool.length)];
       const ddx = next.x - agent.pos.x;
       const ddy = next.y - agent.pos.y;
       const prevT = territoryAt(agent.pos);

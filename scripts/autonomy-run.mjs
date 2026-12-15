@@ -10,13 +10,14 @@ import { dirname, resolve } from 'node:path';
 import { serialize, deserialize } from 'node:v8';
 import { applyHeadlessResult } from './headless-effects.mjs';
 import { presentNearby } from './resource-references.mjs';
-import { annotateReach, nearbyObjects, observedAddressSchema, startingLocations } from './observation-addresses.mjs';
+import { carryObservation, annotateReach, nearbyObjects, observedAddressSchema, startingLocations } from './observation-addresses.mjs';
 import { ACTION_DEFS } from '../src/sim/actions.ts';
 import { parseReply, systemPrompt } from '../src/sim/brain.ts';
 import { seedObjects, nextIdFor, STARTING_VILLAGERS, observe, step, planSteps, TERRITORIES, ROADS, GRID_SIZE, AGE_NAMES, AGE_COSTS, BUILD_COSTS } from '../src/sim/world.ts';
 
 const { values } = parseArgs({ options: {
   model: { type: 'string', default: 'qwen2.5:1.5b' },
+  'carry-facts': { type:'boolean' },
   checkpoint: { type: 'string' },
   resume: { type: 'boolean', default:false },
   turns: { type: 'string', default: '40' },
@@ -35,6 +36,7 @@ if (!['together','split'].includes(values.layout)) throw Error('Layout must be t
 if (!['free','observed'].includes(values.addresses)) throw Error('Addresses must be free or observed.');
 if (values.addresses==='observed' && values.condition!=='neutral-readable') throw Error('Observed addresses require neutral-readable observations.');
 if (!['hidden','facts'].includes(values.reach) || (values.reach==='facts' && values.condition!=='neutral-readable')) throw Error('Use hidden or facts in the readable condition.');
+if (values['carry-facts'] && (values.condition !== 'neutral-readable' || values.reach !== 'facts')) throw Error('--carry-facts requires neutral-readable observations with reach facts.');
 const responseSchema = { type: 'object', additionalProperties: false, required: ['thought','action'], properties: {
   thought: { type: 'string', description: 'Brief statement of intended action' },
   action: { type: 'object', additionalProperties: false, required: ['type','data'], properties: {
@@ -65,6 +67,7 @@ const ledgers = restored?.ledgers ?? new Map(world.agents.map(a => [a.id, {recen
 const sharedMemory = restored?.sharedMemory ?? [];
 const frames = restored?.data.frames ?? [{snapshot:structuredClone(world), line:'Two villagers arrive on Founding Island.'}];
 const data = restored?.data ?? {version:1, environmentRandom:'lcg32-v1', effects:'shared-xp-territory-bonds-v1', model:values.model, condition:values.condition, layout:values.layout, addresses:values.addresses, reach:values.reach, seed, plannedTurns:turns,
+  ...(values['carry-facts'] ? {carryFacts:true} : {}),
   environment:{size:GRID_SIZE,territories:TERRITORIES,roads:ROADS}, frames, completed:false};
 let randomState = restored?.randomState ?? (seed >>> 0);
 const random = () => {
@@ -117,11 +120,13 @@ function neutralInput(agent, ledger) {
       'Each nearby object has an id, kind, x, and y. An object_id argument is the exact id string, not the kind or its coordinates.',
     ] : []),
   ].join('\n');
-  const nearby=presentNearby(nearbyObjects(world,agent), values.condition==='neutral-readable');
+  const visible=nearbyObjects(world,agent);
+  const nearby=presentNearby(visible, values.condition==='neutral-readable');
   const observation = JSON.stringify({
     tick:world.tick, villager:agent.name, position:agent.pos, hunger:agent.hunger, energy:agent.energy,
     age:AGE_NAMES[world.civ.age-1], stockpile:world.civ, inventory:agent.inventory,
     townCenter:world.objects.find(o=>o.kind==='town_center')?.pos,
+    ...(values['carry-facts'] ? { carry_facts:carryObservation(world,agent,visible) } : {}),
     nearby:values.reach==='facts'?annotateReach(nearby,agent):nearby,
     villagers:world.agents.filter(a=>a.id!==agent.id&&near(a.pos,4)).map(a=>({id:a.id,name:a.name,pos:a.pos})),
     messages:agent.inbox, goals:agent.goals, traits:agent.traits??{}, relationships:agent.relationships??[], memory:ledger.memory, sharedDiscoveries:sharedMemory, recent:ledger.recent,

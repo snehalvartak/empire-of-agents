@@ -37,17 +37,37 @@ function map(s){
   ctx.font='600 18px Georgia';ctx.textAlign='left';ctx.fillStyle='#b4c9be';ctx.fillText('Founding Island',28,44);
 }
 function stop(){clearInterval(timer);timer=undefined;play.textContent=cursor===Number(timeline.max)?'Replay from start':'Play replay';}
+function turnOutcome(frame){
+ if(frame.invalid)return 'Invalid output';
+ if(!frame.moves?.length)return 'No action';
+ if(frame.moves.every(move=>move.ok))return 'Accepted';
+ return 'Rejected';
+}
 function render(){
   const f=run.frames[cursor], s=f.snapshot;
   timeline.value=cursor;byId('turn').textContent='Turn '+cursor+' / '+timeline.max;
   byId('age').textContent=ageNames[s.civ.age-1];
   byId('stock').textContent=['Wood','Food','Gold','Stone'].map(n=>n+' '+s.civ[n.toLowerCase()]).join('  ·  ');
   byId('legend').textContent=s.agents.map(a=>a.name+' ('+a.pos.x+', '+a.pos.y+')').join('  ·  ');
-  const detail=document.createElement('small');detail.textContent=f.actor ? f.actor+' · '+(f.action?.type??'invalid output') : 'Opening state';
+  const detail=document.createElement('small');detail.textContent=f.actor ? 'Turn '+s.tick+' · '+f.actor+' · '+(f.action?.type??'no action')+' · '+turnOutcome(f) : 'Opening state';
   byId('current').replaceChildren(detail,document.createTextNode(f.line));
   byId('action-detail').textContent=f.action?JSON.stringify(f.action,null,2):f.invalid?'No valid action was executed.':'No action at the opening state.';
+  const elapsed=run.frames.slice(1,cursor+1);
+  byId('villager-turns').replaceChildren(...s.agents.map(a=>{
+    const own=elapsed.filter(frame=>frame.actor===a.name);
+    const pill=document.createElement('span');
+    pill.textContent=a.name+': '+own.length+(own.length===1?' turn':' turns')+' · '+own.filter(frame=>turnOutcome(frame)==='Accepted').length+' accepted';
+    return pill;
+  }));
   byId('history').replaceChildren(...run.frames.slice(Math.max(0,cursor-9),cursor).reverse().map(frame=>{
-    const li=document.createElement('li');li.textContent=frame.line;return li;
+    const li=document.createElement('li');
+    if(frame.actor){
+      const label=document.createElement('strong');
+      label.textContent='Turn '+frame.snapshot.tick+' · '+frame.actor+' · '+turnOutcome(frame)+': ';
+      li.append(label);
+    }
+    li.append(document.createTextNode(frame.line));
+    return li;
   }));
   previous.disabled=cursor===0;next.disabled=cursor===Number(timeline.max);map(s);
 }

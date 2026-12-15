@@ -17,6 +17,7 @@ import { seedObjects, territoryAt, nextIdFor, STARTING_VILLAGERS, observe, step,
 
 const { values } = parseArgs({ options: {
   model: { type: 'string', default: 'qwen2.5:1.5b' },
+  'bramble-sparse-opening': { type:'boolean' },
   'bramble-gold-out-of-reach': { type:'boolean' },
   'minimal-interface': { type:'boolean' },
   'carry-facts': { type:'boolean' },
@@ -41,6 +42,7 @@ if (!['hidden','facts'].includes(values.reach) || (values.reach==='facts' && val
 if (values['carry-facts'] && (values.condition !== 'neutral-readable' || values.reach !== 'facts')) throw Error('--carry-facts requires neutral-readable observations with reach facts.');
 if (values['minimal-interface'] && values.condition === 'persona') throw Error('--minimal-interface requires a neutral condition.');
 if (values['bramble-gold-out-of-reach'] && values.layout !== 'split') throw Error('--bramble-gold-out-of-reach requires split starts.');
+if (values['bramble-sparse-opening'] && (values.layout !== 'split' || values.condition !== 'neutral-readable' || values.addresses !== 'observed' || values['bramble-gold-out-of-reach'])) throw Error('--bramble-sparse-opening requires separate starts, neutral readable observed IDs, and no other opening variant.');
 const responseSchema = { type: 'object', additionalProperties: false, required: ['thought','action'], properties: {
   thought: { type: 'string', description: 'Brief statement of intended action' },
   action: { type: 'object', additionalProperties: false, required: ['type','data'], properties: {
@@ -59,7 +61,8 @@ const restored = values.resume ? deserialize(readFileSync(checkpoint)) : null;
 if (values.resume && (!restored || restored.version !== 1 || !isDeepStrictEqual(restored.config, config))) {
   throw Error('Checkpoint version or run configuration mismatch.');
 }
-const objects = seedObjects();
+let objects = seedObjects();
+const nextId=nextIdFor(objects);
 if (!restored && values['bramble-gold-out-of-reach']) {
   const gold=objects.find(o=>o.id==='res_62'&&o.kind==='gold_mine'&&o.pos.x===19&&o.pos.y===2);
   const destination={x:18,y:3};
@@ -67,9 +70,16 @@ if (!restored && values['bramble-gold-out-of-reach']) {
     throw Error('Unexpected standard island when placing Bramble’s gold.');
   gold.pos=destination;
 }
+const cast=startingLocations(STARTING_VILLAGERS,values.layout);
+if (!restored && values['bramble-sparse-opening']) {
+  const opening={objects};
+  const hidden=new Set(nearbyObjects(opening, cast[1]).map(o=>o.id));
+  if (cast[1].name!=='Bramble'||hidden.size!==16||nearbyObjects(opening,cast[0]).some(o=>hidden.has(o.id))) throw Error('Unexpected sparse opening fixture.');
+  objects=objects.filter(o=>!hidden.has(o.id));
+}
 const world = restored?.world ?? {
-  tick: 0, objects, nextId: nextIdFor(objects), civ: {age:1,wood:0,food:0,gold:0,stone:0},
-  agents: startingLocations(STARTING_VILLAGERS,values.layout).map((v, i) => ({...v, island:v.territory, pos:{...v.pos},
+  tick: 0, objects, nextId, civ: {age:1,wood:0,food:0,gold:0,stone:0},
+  agents: cast.map((v, i) => ({...v, island:v.territory, pos:{...v.pos},
     id:'villager'+i, model:values.model, mood:'neutral', status:'idle', hunger:0, energy:100, inventory:[], goals:[], inbox:[],
   })),
 };
@@ -81,6 +91,7 @@ const data = restored?.data ?? {version:1, environmentRandom:'lcg32-v1', effects
   ...(values['carry-facts'] ? {carryFacts:true} : {}),
   ...(values['minimal-interface'] ? {promptInterface:'minimal-v1'} : {}),
   ...(values['bramble-gold-out-of-reach'] ? {openingVariant:'bramble-gold-out-of-reach-v1'} : {}),
+  ...(values['bramble-sparse-opening'] ? {openingVariant:'bramble-no-visible-objects-v1'} : {}),
   environment:{size:GRID_SIZE,territories:TERRITORIES,roads:ROADS}, frames, completed:false};
 let randomState = restored?.randomState ?? (seed >>> 0);
 const random = () => {

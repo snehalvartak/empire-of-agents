@@ -48,7 +48,11 @@ function render(){
   timeline.value=cursor;byId('turn').textContent='Turn '+cursor+' / '+timeline.max;
   byId('age').textContent=ageNames[s.civ.age-1];
   byId('stock').textContent=['Wood','Food','Gold','Stone'].map(n=>n+' '+s.civ[n.toLowerCase()]).join('  ·  ');
-  byId('legend').textContent=s.agents.map(a=>a.name+' ('+a.pos.x+', '+a.pos.y+')').join('  ·  ');
+  byId('legend').replaceChildren(...s.agents.map(a=>{
+    const label=document.createElement('span');
+    label.textContent=a.name+' ('+a.pos.x+', '+a.pos.y+') · carries '+(a.inventory?.length?a.inventory.join(', '):'nothing');
+    return label;
+  }));
   const detail=document.createElement('small');detail.textContent=f.actor ? 'Turn '+s.tick+' · '+f.actor+' · '+(f.action?.type??'no action')+' · '+turnOutcome(f) : 'Opening state';
   byId('current').replaceChildren(detail,document.createTextNode(f.line));
   byId('action-detail').textContent=f.action?JSON.stringify(f.action,null,2):f.invalid?'No valid action was executed.':'No action at the opening state.';
@@ -79,12 +83,15 @@ play.onclick=()=>{
 };
 next.onclick=()=>{stop();seek(cursor+1);};previous.onclick=()=>{stop();seek(cursor-1);};
 timeline.oninput=()=>{stop();seek(Number(timeline.value));};
+const files={persona:'persona-excerpt.json','neutral-readable':'readable-objects.json',neutral:'founding-island.json','split-free':'split-free.json','split-observed':'split-observed.json',
+ 'model-1p5b-17':'reach-facts.json','model-3b-17':'scale-3b-seed17.json',
+ 'model-1p5b-42':'scale-1p5b-seed42.json','model-3b-42':'scale-3b-seed42.json'};
 let loadVersion=0;
 async function load(condition){
  const version=++loadVersion;
  stop();play.disabled=previous.disabled=next.disabled=timeline.disabled=true;
  byId('provenance').textContent='Loading the recorded experiment…';
- const file={persona:'persona-excerpt.json','neutral-readable':'readable-objects.json',neutral:'founding-island.json','split-free':'split-free.json','split-observed':'split-observed.json'}[condition];
+ const file=files[condition];
  try {
   const embedded=typeof OFFLINE_RECORDINGS!=='undefined'?OFFLINE_RECORDINGS[condition]:null;
   const data=embedded??await fetch(file).then(r=>{if(!r.ok)throw Error(r.status);return r.json();});
@@ -93,7 +100,7 @@ async function load(condition){
   byId('download').href=embedded ? 'data:application/json;charset=utf-8,'+encodeURIComponent(JSON.stringify(data)) : file;
   byId('download').download=file;
   run=data;cursor=0;play.disabled=timeline.disabled=run.frames.length<2;timeline.max=run.frames.length-1;stop();
-  byId('provenance').textContent='Recorded model run · '+run.model+' · '+(run.layout==='split'?'separate starts':'shared territory')+' · '+timeline.max+' turns'+(run.completed?'':' · partial recording');
+  byId('provenance').textContent='Recorded model run · '+run.model+' · seed '+run.seed+' · '+(run.layout==='split'?'separate starts':'shared territory')+' · '+timeline.max+' turns'+(run.completed?'':' · partial recording');
   const turns=run.frames.slice(1), success=turns.filter(f=>f.moves.length&&f.moves.every(m=>m.ok)).length;
   const kinds=new Set(turns.filter(f=>f.action).map(f=>f.action.type));
   const invalid=turns.filter(f=>f.invalid).length;
@@ -127,4 +134,28 @@ byId('comparison').addEventListener('toggle',async()=>{
   }
   out.replaceChildren(table,make('p','Same split spawn, model and sampling seed. One short run per condition. An accepted action is not necessarily useful.'));
  }catch{out.textContent='Comparable recordings unavailable.';}
+});
+
+byId('model-comparison').addEventListener('toggle',async()=>{
+ const details=byId('model-comparison'),out=byId('model-output');
+ if(!details.open||out.childElementCount)return;
+ try{
+  const keys=['model-1p5b-17','model-3b-17','model-1p5b-42','model-3b-42'];
+  const runs=await Promise.all(keys.map(k=>typeof OFFLINE_RECORDINGS!=='undefined'?OFFLINE_RECORDINGS[k]:
+   fetch(files[k]).then(r=>{if(!r.ok)throw Error(r.status);return r.json();})));
+  const table=document.createElement('table');
+  const entry=(tag,text)=>Object.assign(document.createElement(tag),{textContent:text});
+  const head=table.createTHead().insertRow();
+  ['Model','Seed','Accepted','Position changed','Deposit turns'].forEach(text=>head.append(entry('th',text)));
+  for(const r of runs){
+   if(!r.completed)throw Error('Incomplete run');
+   const turns=r.frames.slice(1);
+   const accepted=turns.filter(x=>x.moves.length&&x.moves.every(m=>m.ok)).length;
+   const moved=turns.filter((x,i)=>x.snapshot.agents.some(a=>{const b=r.frames[i].snapshot.agents.find(o=>o.id===a.id);return b&&(a.pos.x!==b.pos.x||a.pos.y!==b.pos.y);})).length;
+   const deposited=turns.filter(x=>x.moves.some(m=>m.ok&&m.type==='deposit')).length;
+   const row=table.insertRow();
+   row.append(entry('th',r.model),entry('td',r.seed),entry('td',accepted+'/'+turns.length),entry('td',moved),entry('td',deposited));
+  }
+  out.replaceChildren(table,entry('p','Two short paired seeds in the same simulated world. Not proof of a general model-size effect.'));
+ }catch{out.textContent='Model comparison unavailable.';}
 });

@@ -13,10 +13,11 @@ import { presentNearby } from './resource-references.mjs';
 import { carryObservation, annotateReach, nearbyObjects, observedAddressSchema, startingLocations } from './observation-addresses.mjs';
 import { ACTION_DEFS } from '../src/sim/actions.ts';
 import { parseReply, systemPrompt } from '../src/sim/brain.ts';
-import { seedObjects, nextIdFor, STARTING_VILLAGERS, observe, step, planSteps, TERRITORIES, ROADS, GRID_SIZE, AGE_NAMES, AGE_COSTS, BUILD_COSTS } from '../src/sim/world.ts';
+import { seedObjects, territoryAt, nextIdFor, STARTING_VILLAGERS, observe, step, planSteps, TERRITORIES, ROADS, GRID_SIZE, AGE_NAMES, AGE_COSTS, BUILD_COSTS } from '../src/sim/world.ts';
 
 const { values } = parseArgs({ options: {
   model: { type: 'string', default: 'qwen2.5:1.5b' },
+  'bramble-gold-out-of-reach': { type:'boolean' },
   'minimal-interface': { type:'boolean' },
   'carry-facts': { type:'boolean' },
   checkpoint: { type: 'string' },
@@ -39,6 +40,7 @@ if (values.addresses==='observed' && values.condition!=='neutral-readable') thro
 if (!['hidden','facts'].includes(values.reach) || (values.reach==='facts' && values.condition!=='neutral-readable')) throw Error('Use hidden or facts in the readable condition.');
 if (values['carry-facts'] && (values.condition !== 'neutral-readable' || values.reach !== 'facts')) throw Error('--carry-facts requires neutral-readable observations with reach facts.');
 if (values['minimal-interface'] && values.condition === 'persona') throw Error('--minimal-interface requires a neutral condition.');
+if (values['bramble-gold-out-of-reach'] && values.layout !== 'split') throw Error('--bramble-gold-out-of-reach requires split starts.');
 const responseSchema = { type: 'object', additionalProperties: false, required: ['thought','action'], properties: {
   thought: { type: 'string', description: 'Brief statement of intended action' },
   action: { type: 'object', additionalProperties: false, required: ['type','data'], properties: {
@@ -58,6 +60,13 @@ if (values.resume && (!restored || restored.version !== 1 || !isDeepStrictEqual(
   throw Error('Checkpoint version or run configuration mismatch.');
 }
 const objects = seedObjects();
+if (!restored && values['bramble-gold-out-of-reach']) {
+  const gold=objects.find(o=>o.id==='res_62'&&o.kind==='gold_mine'&&o.pos.x===19&&o.pos.y===2);
+  const destination={x:18,y:3};
+  if(!gold||territoryAt(destination)!=='valley'||objects.some(o=>o.pos.x===destination.x&&o.pos.y===destination.y))
+    throw Error('Unexpected standard island when placing Bramble’s gold.');
+  gold.pos=destination;
+}
 const world = restored?.world ?? {
   tick: 0, objects, nextId: nextIdFor(objects), civ: {age:1,wood:0,food:0,gold:0,stone:0},
   agents: startingLocations(STARTING_VILLAGERS,values.layout).map((v, i) => ({...v, island:v.territory, pos:{...v.pos},
@@ -71,6 +80,7 @@ const frames = restored?.data.frames ?? [{snapshot:structuredClone(world), line:
 const data = restored?.data ?? {version:1, environmentRandom:'lcg32-v1', effects:'shared-xp-territory-bonds-v1', model:values.model, condition:values.condition, layout:values.layout, addresses:values.addresses, reach:values.reach, seed, plannedTurns:turns,
   ...(values['carry-facts'] ? {carryFacts:true} : {}),
   ...(values['minimal-interface'] ? {promptInterface:'minimal-v1'} : {}),
+  ...(values['bramble-gold-out-of-reach'] ? {openingVariant:'bramble-gold-out-of-reach-v1'} : {}),
   environment:{size:GRID_SIZE,territories:TERRITORIES,roads:ROADS}, frames, completed:false};
 let randomState = restored?.randomState ?? (seed >>> 0);
 const random = () => {

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { seedObjects, step, STARTING_VILLAGERS } from '../src/sim/world.ts';
-import { nearbyObjects, observedAddressSchema, startingLocations } from './observation-addresses.mjs';
+import { carryObservation, nearbyObjects, observedAddressSchema, startingLocations } from './observation-addresses.mjs';
 
 test('split spawn separates villages and preserves a navigable map',()=>{
  const cast=startingLocations(STARTING_VILLAGERS,'split');
@@ -66,4 +66,51 @@ test('reach marks adjacent and diagonal objects without dropping farther objects
    {...objects[0],within_reach:true},{...objects[1],within_reach:false}
  ]);
  assert.equal(objects[0].within_reach,undefined);
+});
+
+test('carry facts use exact deposit reach and disclose no unseen center address',()=>{
+ const center={id:'center',kind:'town_center',pos:{x:5,y:5}};
+ const world={ objects:[center] };
+ const actor={pos:{x:4,y:4},inventory:['cube','wood']};
+ const facts=a=>carryObservation(world,a,nearbyObjects(world,a));
+ assert.deepEqual(facts(actor),{remaining_carry_slots:0,visible_town_center:{
+  id:'center',x:5,y:5,manhattan_distance:2,within_deposit_reach:false,
+ }});
+ assert.deepEqual(facts({...actor,pos:{x:4,y:5},inventory:['cube']}),{remaining_carry_slots:1,visible_town_center:{
+  id:'center',x:5,y:5,manhattan_distance:1,within_deposit_reach:true,
+ }});
+ assert.deepEqual(facts({pos:{x:10,y:5},inventory:[]}),{remaining_carry_slots:2});
+});
+
+test('runner adds only carry facts to the model observation when opted in',async()=>{
+ const {mkdtempSync,writeFileSync,readFileSync,rmSync}=await import('node:fs');
+ const {tmpdir}=await import('node:os');
+ const {join}=await import('node:path');
+ const {execFileSync}=await import('node:child_process');
+ const dir=mkdtempSync(join(tmpdir(),'empire-carry-'));
+ try{
+  const adapter=join(dir,'fake.mjs');
+  writeFileSync(adapter,`export function makeDecider(){return async (system,obs,turn,schema)=>{
+   console.log(JSON.stringify({system,obs:JSON.parse(obs),turn,schema}));
+   return JSON.stringify({thought:'Still here',action:{type:'wait',data:{}}});
+  }}`);
+  const run=(name,args)=>{
+   const out=join(dir,name+'.json');
+   const stdout=execFileSync(process.execPath,['scripts/autonomy-run.mjs','--turns','2','--layout','split',
+    '--condition','neutral-readable','--addresses','observed','--reach','facts','--adapter',adapter,'--out',out,...args],
+   {stdio:'pipe',encoding:'utf8'});
+   return {requests:stdout.trim().split('\n').map(JSON.parse),replay:JSON.parse(readFileSync(out,'utf8'))};
+  };
+  const baseline=run('baseline',[]), intervention=run('carry',['--carry-facts']);
+  assert.equal(baseline.replay.carryFacts,undefined);
+  assert.equal(intervention.replay.carryFacts,true);
+  assert.deepEqual(intervention.replay.frames,baseline.replay.frames);
+  for (let i=0;i<2;i++) {
+   const changed=intervention.requests[i];
+   assert.equal(changed.obs.carry_facts.remaining_carry_slots,2);
+   if(i===1) assert.equal(changed.obs.carry_facts.visible_town_center,undefined);
+   delete changed.obs.carry_facts;
+   assert.deepEqual(changed,baseline.requests[i]);
+  }
+ } finally { rmSync(dir,{recursive:true,force:true}); }
 });

@@ -1,0 +1,9 @@
+# Seed 42: Bramble starts with no objects in sight
+
+Completed a matched 24-turn run of local Qwen2.5 3B Instruct Q4_K_M with the shorter prompt, split starts, observed IDs, reach facts, and seeded simulation randomness. The verifier confirmed the opening snapshot changed only by removing the 16 objects inside Bramble's starting visibility radius. Nothing in Alder's starting view was removed. The game world was not empty: map, routes, Town Center, other objects, agents and movement rules were retained. Bramble initially saw an empty nearby-object list and therefore had no observable object addresses.
+
+Bramble first attempted to gather, before any of his own action feedback. His first three personal turns were failed gather-nearest attempts. On his fourth personal turn (world turn 8) he chose to step east, after the normal failed-action response had already suggested moving toward a resource. He changed position four times in the full trial, visiting four distinct new endpoints, and reached the Town Center at (7,7) on his last turn. He never successfully gathered or deposited. Later boundary errors were retained, not silently fixed. No objective or command to explore was added to the prompt.
+
+With the same shorter prompt and original nearby objects, Bramble never moved; with visible gold just beyond reach, he also never moved. This is a behavioral contrast from one seed and model, not a finding about intrinsic curiosity. The normal environment feedback may have contributed to moving, and later available objects necessarily differed.
+
+[Replay](public/experiments/seed42-sparse.json) · [Audit and method](BRAMBLE_SPARSE.md) · [Unchanged opening control](https://github.com/snehalvartak/empire-of-agents/blob/f522d68aff06f611a83aa3b707685520d5bff82d/public/experiments/seed42-minimal.json).

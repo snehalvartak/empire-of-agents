@@ -17,6 +17,7 @@ import { seedObjects, territoryAt, nextIdFor, STARTING_VILLAGERS, observe, step,
 
 const { values } = parseArgs({ options: {
   model: { type: 'string', default: 'qwen2.5:1.5b' },
+  'bramble-factual-gather-feedback': { type:'boolean' },
   'bramble-sparse-opening': { type:'boolean' },
   'bramble-gold-out-of-reach': { type:'boolean' },
   'minimal-interface': { type:'boolean' },
@@ -43,6 +44,7 @@ if (values['carry-facts'] && (values.condition !== 'neutral-readable' || values.
 if (values['minimal-interface'] && values.condition === 'persona') throw Error('--minimal-interface requires a neutral condition.');
 if (values['bramble-gold-out-of-reach'] && values.layout !== 'split') throw Error('--bramble-gold-out-of-reach requires split starts.');
 if (values['bramble-sparse-opening'] && (values.layout !== 'split' || values.condition !== 'neutral-readable' || values.addresses !== 'observed' || values['bramble-gold-out-of-reach'])) throw Error('--bramble-sparse-opening requires separate starts, neutral readable observed IDs, and no other opening variant.');
+if (values['bramble-factual-gather-feedback'] && !values['bramble-sparse-opening']) throw Error('--bramble-factual-gather-feedback requires --bramble-sparse-opening.');
 const responseSchema = { type: 'object', additionalProperties: false, required: ['thought','action'], properties: {
   thought: { type: 'string', description: 'Brief statement of intended action' },
   action: { type: 'object', additionalProperties: false, required: ['type','data'], properties: {
@@ -92,6 +94,7 @@ const data = restored?.data ?? {version:1, environmentRandom:'lcg32-v1', effects
   ...(values['minimal-interface'] ? {promptInterface:'minimal-v1'} : {}),
   ...(values['bramble-gold-out-of-reach'] ? {openingVariant:'bramble-gold-out-of-reach-v1'} : {}),
   ...(values['bramble-sparse-opening'] ? {openingVariant:'bramble-no-visible-objects-v1'} : {}),
+  ...(values['bramble-factual-gather-feedback'] ? {feedbackVariant:'bramble-factual-gather-v1'} : {}),
   environment:{size:GRID_SIZE,territories:TERRITORIES,roads:ROADS}, frames, completed:false};
 let randomState = restored?.randomState ?? (seed >>> 0);
 const random = () => {
@@ -148,6 +151,9 @@ function neutralInput(agent, ledger) {
   ].join('\n');
   const visible=nearbyObjects(world,agent);
   const nearby=presentNearby(visible, values.condition==='neutral-readable');
+  const recent=values['bramble-factual-gather-feedback'] && agent.name==='Bramble' ? ledger.recent.map(entry=>
+    entry.label==='gather_nearest' && entry.result==="Nothing can be gathered within arm's reach. March toward a resource first (goto)."
+      ? {...entry,result:"Nothing can be gathered within arm's reach."} : entry) : ledger.recent;
   const observation = JSON.stringify({
     tick:world.tick, villager:agent.name, position:agent.pos, hunger:agent.hunger, energy:agent.energy,
     age:AGE_NAMES[world.civ.age-1], stockpile:world.civ, inventory:agent.inventory,
@@ -155,7 +161,7 @@ function neutralInput(agent, ledger) {
     ...(values['carry-facts'] ? { carry_facts:carryObservation(world,agent,visible) } : {}),
     nearby:values.reach==='facts'?annotateReach(nearby,agent):nearby,
     villagers:world.agents.filter(a=>a.id!==agent.id&&near(a.pos,4)).map(a=>({id:a.id,name:a.name,pos:a.pos})),
-    messages:agent.inbox, goals:agent.goals, traits:agent.traits??{}, relationships:agent.relationships??[], memory:ledger.memory, sharedDiscoveries:sharedMemory, recent:ledger.recent,
+    messages:agent.inbox, goals:agent.goals, traits:agent.traits??{}, relationships:agent.relationships??[], memory:ledger.memory, sharedDiscoveries:sharedMemory, recent,
   });
   return {system,observation};
 }
